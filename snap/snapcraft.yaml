@@ -1,0 +1,49 @@
+name: mithrandir
+base: core26
+adopt-info: mithrandir
+grade: stable
+confinement: strict
+contact: https://github.com/Antux912012/Mithrandir/issues
+issues: https://github.com/Antux912012/Mithrandir/issues
+source-code: https://github.com/Antux912012/Mithrandir
+
+platforms:
+  amd64:
+
+apps:
+  mithrandir:
+    command: usr/bin/mithrandir
+    common-id: io.github.antux912012.Mithrandir
+    extensions: [gnome]
+    plugs:
+      - home
+      - network
+      - password-manager-service
+      - system-observe
+      - hardware-observe
+      - mount-observe
+
+parts:
+  mithrandir:
+    plugin: nil
+    source: .
+    parse-info:
+      - usr/share/metainfo/io.github.antux912012.Mithrandir.metainfo.xml
+    build-packages:
+      - cargo
+      - libadwaita-1-dev
+      - libdbus-1-dev
+      - libglib2.0-dev
+      - libgtk-4-dev
+      - libssl-dev
+      - pkg-config
+      - rustc
+    override-build: |
+      cargo build --release --features gui
+      install -Dm755 target/release/mithrandir "$CRAFT_PART_INSTALL/usr/bin/mithrandir"
+      install -Dm644 data/io.github.antux912012.Mithrandir.desktop "$CRAFT_PART_INSTALL/usr/share/applications/io.github.antux912012.Mithrandir.desktop"
+      install -Dm644 data/io.github.antux912012.Mithrandir.metainfo.xml "$CRAFT_PART_INSTALL/usr/share/metainfo/io.github.antux912012.Mithrandir.metainfo.xml"
+      install -Dm644 data/io.github.antux912012.Mithrandir.gschema.xml "$CRAFT_PART_INSTALL/usr/share/glib-2.0/schemas/io.github.antux912012.Mithrandir.gschema.xml"
+      glib-compile-schemas "$CRAFT_PART_INSTALL/usr/share/glib-2.0/schemas/"
+      mkdir -p "$CRAFT_PART_INSTALL/usr/share/icons/hicolor"
+      cp -r data/icons/hicolor/* "$CRAFT_PART_INSTALL/usr/share/icons/hicolor/"

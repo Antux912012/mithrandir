@@ -141,6 +141,20 @@ yay -S mithrandir
 cd packaging/aur && makepkg -si
 ```
 
+### Snap (Snapcraft / Snap Store, `strict` confinement on `core26`)
+```bash
+# Install locally built snap:
+sudo snap install --dangerous mithrandir_*.snap
+
+# Build reproducibly in an ubuntu:latest Podman container:
+podman run --rm --network=host -v "$PWD:/workspace" -w /workspace \
+  localhost/ubuntu-snap-builder:latest snapcraft pack --destructive-mode
+```
+
+#### Snapcraft & Snap Store Publishing Policy
+- **Confinement & Base**: Built on `core26` with `confinement: strict`, `grade: stable`, and `extensions: [gnome]`, using `adopt-info: mithrandir` + AppStream `io.github.antux912012.Mithrandir.metainfo.xml` for Snap Store metadata compliance.
+- **Interfaces (`plugs`)**: `home` (user cache cleaning), `network` (optional update/diagnostic checks), `password-manager-service` (keyring), and read-only telemetry interfaces (`system-observe`, `hardware-observe`, `mount-observe`) for hardware and system diagnostics under strict confinement.
+
 ---
 
 ## 🚀 CLI Usage
