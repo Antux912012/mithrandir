@@ -192,6 +192,8 @@ impl PreferencesDialog {
             ("uninstaller", "Software Uninstaller", "system-software-install-symbolic"),
             ("btrfs", "BTRFS Snapshots", "drive-harddisk-symbolic"),
             ("desktop_opt", "Desktop & Distro", "preferences-desktop-display-symbolic"),
+            ("gaming", "Gaming", "applications-games-symbolic"),
+            ("firmware", "Firmware & UEFI", "application-x-firmware-symbolic"),
         ];
 
         let disabled_tabs = settings.disabled_tabs.clone();

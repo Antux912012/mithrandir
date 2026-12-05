@@ -34,7 +34,8 @@ pub use cleaners::{
 pub use backend::{
     AppSettings, AutostartManager, BackgroundDaemon, BatteryInfo, BtrfsManager, CleanCategory,
     CleanerEngine, CorebootManager, CorebootPersonalisationConfig, CorebootStatus, DesktopEnv,
-    DesktopOptimizer, DiagnosticsCollector, DistroDetector, DistroFamily, GraphicsCapabilities,
-    GraphicsManager, HostBridge, NotificationManager, OptimizationItem, PackageManager,
-    ProcessManager, ServiceManager, SmartBoostEngine, SystemMonitor,
+    DesktopOptimizer, DiagnosticsCollector, DistroDetector, DistroFamily, FirmwareDevice,
+    FirmwareManager, FirmwareUpdate, GamingOptimization, GamingOptimizer, GamingToolStatus,
+    GraphicsCapabilities, GraphicsManager, HostBridge, NotificationManager, OptimizationItem,
+    PackageManager, ProcessManager, ServiceManager, SmartBoostEngine, SystemMonitor,
 };

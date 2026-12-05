@@ -18,6 +18,8 @@ use crate::ui::btrfs::BtrfsPage;
 use crate::ui::cleaner::CleanerPage;
 use crate::ui::dashboard::DashboardPage;
 use crate::ui::desktop_opt::DesktopOptPage;
+use crate::ui::firmware::FirmwarePage;
+use crate::ui::gaming::GamingPage;
 use crate::ui::hardware::HardwarePage;
 use crate::ui::kernel_power::KernelPowerPage;
 use crate::ui::preferences::PreferencesDialog;
@@ -95,6 +97,8 @@ impl MithrandirWindow {
         let page_uninstaller = UninstallerPage::build();
         let page_btrfs = BtrfsPage::build();
         let page_desktop_opt = DesktopOptPage::build(Some(toast_overlay.clone()));
+        let page_gaming = GamingPage::build(Some(toast_overlay.clone()));
+        let page_firmware = FirmwarePage::build(Some(toast_overlay.clone()));
 
         stack.add_titled(&page_dashboard, Some("dashboard"), "Overview");
         stack.add_titled(&page_cleaner, Some("cleaner"), "Smart Cleaner");
@@ -107,6 +111,8 @@ impl MithrandirWindow {
         stack.add_titled(&page_uninstaller, Some("uninstaller"), "Uninstaller");
         stack.add_titled(&page_btrfs, Some("btrfs"), "BTRFS Snapshots");
         stack.add_titled(&page_desktop_opt, Some("desktop_opt"), "Desktop & Distro");
+        stack.add_titled(&page_gaming, Some("gaming"), "Gaming");
+        stack.add_titled(&page_firmware, Some("firmware"), "Firmware & UEFI");
 
         content_toolbar.set_content(Some(&stack));
         let content_nav_page = NavigationPage::builder()
@@ -221,6 +227,20 @@ impl MithrandirWindow {
                 label: "Desktop & Distro",
                 subtitle: "GNOME, KDE Plasma & Ubuntu-family tuning",
                 icon: "preferences-desktop-display-symbolic",
+                section: None,
+            },
+            NavSpec {
+                id: "gaming",
+                label: "Gaming",
+                subtitle: "Proton sysctl, GameMode, shader cache & performance",
+                icon: "applications-games-symbolic",
+                section: None,
+            },
+            NavSpec {
+                id: "firmware",
+                label: "Firmware & UEFI",
+                subtitle: "fwupd LVFS updates & reboot to BIOS / UEFI",
+                icon: "application-x-firmware-symbolic",
                 section: None,
             },
         ];
