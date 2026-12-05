@@ -21,7 +21,7 @@ pub use power::{
     apply_kernel_state_privileged, apply_preset, get_active_preset, set_active_preset, PowerManager,
     PowerPreset,
 };
-pub use kernel::{detect_kernel, KernelInfo};
+pub use kernel::{detect_kernel, InstalledKernel, KernelInfo, KernelManager, KernelSecurityStatus};
 pub use os_info::{detect_os, get_admin_group, LinuxDistro, OsDetails};
 pub use cleaners::{
     clean_default_flatpak_cache, clean_flatpak_app_cache, clean_flatpak_cache,

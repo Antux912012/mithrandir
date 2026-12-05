@@ -1,4 +1,7 @@
 pub mod bore;
+pub mod manager;
+
+pub use manager::{InstalledKernel, KernelManager, KernelSecurityStatus};
 
 use serde::{Deserialize, Serialize};
 
