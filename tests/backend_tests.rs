@@ -111,7 +111,7 @@ fn test_tray_action_channel_dispatch() {
     let mut tray = MithrandirTray::new(tx, power_saver_arc.clone());
 
     assert_eq!(tray.id(), "mithrandir");
-    assert_eq!(tray.icon_name(), "mithrandir-status-symbolic");
+    assert_eq!(tray.icon_name(), "io.github.antux912012.Mithrandir-symbolic");
     assert_eq!(tray.category(), ksni::Category::SystemServices);
 
     let pixmap = tray.icon_pixmap();

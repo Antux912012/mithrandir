@@ -91,6 +91,16 @@
   </branding>
   <content_rating type="oars-1.1" />
   <releases>
+    <release version="1.4.3" date="2026-12-05">
+      <description>
+        <p>Mithrandir v1.4.3 Symbolic Icon &amp; GNOME Panel Polish:</p>
+        <ul>
+          <li>Bundled monochrome symbolic icons for Elrond AI (ai-elrond-symbolic) and Mithrandir (io.github.antux912012.Mithrandir-symbolic) in GResource so they adapt automatically to Light and Dark themes.</li>
+          <li>Fixed GNOME panel tray icon resolution by using the exported App-ID symbolic icon and explicit icon_theme_path across Flatpak, Snap, and native packages.</li>
+          <li>Fixed literal &amp;amp; entities in Elrond AI expander/action rows.</li>
+        </ul>
+      </description>
+    </release>
     <release version="1.4.2" date="2026-12-05">
       <description>
         <p>Mithrandir v1.4.2 Kernel &amp; DKMS Management, Gaming, Firmware/UEFI &amp; ARM64:</p>
