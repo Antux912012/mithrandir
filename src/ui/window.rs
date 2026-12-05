@@ -171,7 +171,7 @@ impl MithrandirWindow {
                 id: "ai",
                 label: "Elrond AI",
                 subtitle: "Elrond Vulkan llama.cpp, local agents & diagnostics",
-                icon: "ai-elrond",
+                icon: "ai-elrond-symbolic",
                 section: None,
             },
             NavSpec {

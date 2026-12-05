@@ -96,7 +96,7 @@ impl AIPage {
             .title("System Health &amp; Performance Triage")
             .subtitle("Analyze kernel schedulers, memory pressure, storage caches, and systemd units")
             .build();
-        triage_action_row.add_prefix(&Image::from_icon_name("ai-elrond"));
+        triage_action_row.add_prefix(&Image::from_icon_name("ai-elrond-symbolic"));
 
         let run_triage_btn = Button::builder()
             .label("Run AI Optimization Triage")
@@ -142,7 +142,7 @@ impl AIPage {
             .build();
 
         let agents_expander = ExpanderRow::builder()
-            .title("Detected Local Agents &amp; Local Runners")
+            .title("Detected Local Agents & Local Runners")
             .subtitle("Scanning active local sessions and runners...")
             .use_markup(false)
             .build();
@@ -165,11 +165,11 @@ impl AIPage {
             .build();
 
         let elrond_hw_row = ActionRow::builder()
-            .title("Hardware &amp; Vulkan Acceleration")
+            .title("Hardware & Vulkan Acceleration")
             .subtitle("Probing Vulkan GPU and CPU capabilities...")
             .use_markup(false)
             .build();
-        elrond_hw_row.add_prefix(&Image::from_icon_name("ai-elrond"));
+        elrond_hw_row.add_prefix(&Image::from_icon_name("ai-elrond-symbolic"));
 
         let probe_hw_btn = Button::builder()
             .label("Probe Vulkan")

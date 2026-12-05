@@ -184,7 +184,7 @@ impl PreferencesDialog {
         let optional_tabs = [
             ("hardware", "Hardware Inspector", "computer-symbolic"),
             ("kernel_power", "Kernel & CPU Schedulers", "speedometer-symbolic"),
-            ("ai", "Elrond AI", "ai-elrond"),
+            ("ai", "Elrond AI", "ai-elrond-symbolic"),
             ("cleaner", "System Cleaner", "edit-clear-all-symbolic"),
             ("processes", "Process Manager", "view-list-bullet-symbolic"),
             ("services", "System Services", "emblem-system-symbolic"),
