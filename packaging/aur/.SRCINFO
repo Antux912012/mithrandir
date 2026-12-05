@@ -1,6 +1,6 @@
 pkgbase = mithrandir
 	pkgdesc = Native GTK4 & Libadwaita GNU/Linux System Optimizer, Elrond AI, Gaming, Firmware & Power Manager in Rust
-	pkgver = 1.4.2
+	pkgver = 1.4.3
 	pkgrel = 1
 	url = https://github.com/Antux912012/mithrandir
 	install = mithrandir.install
@@ -23,7 +23,7 @@ pkgbase = mithrandir
 	provides = mithrandir-rs
 	conflicts = mithrandir-rs
 	replaces = mithrandir-rs
-	source = mithrandir-1.4.2.tar.gz::https://github.com/Antux912012/mithrandir/archive/refs/tags/v1.4.2.tar.gz
-	sha256sums = e80ac0cc3c97534678ac178ee9b0e55b90fa2e61359b97f371f5a0fb06f60023
+	source = mithrandir-1.4.3.tar.gz::https://github.com/Antux912012/mithrandir/archive/refs/tags/v1.4.3.tar.gz
+	sha256sums = cd6deff75552fbb182f26ef15747fb7b2e250a53fed1009326ff6c6e1243d202
 
 pkgname = mithrandir
