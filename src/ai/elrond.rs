@@ -109,20 +109,36 @@ impl ElrondHardwareProbe {
     }
 
     pub fn physical_cores() -> usize {
-        if let Ok(contents) = fs::read_to_string("/proc/cpuinfo") {
-            let mut cores = 0usize;
-            for line in contents.lines() {
-                if line.starts_with("processor") {
-                    cores += 1;
+        // Count unique topology siblings (accurate on both x86 HT/SMT and ARM64 big.LITTLE)
+        let mut unique_cores = std::collections::HashSet::new();
+        if let Ok(entries) = fs::read_dir("/sys/devices/system/cpu") {
+            for entry in entries.flatten() {
+                let name = entry.file_name().to_string_lossy().to_string();
+                if name.starts_with("cpu") && name[3..].chars().all(|c| c.is_ascii_digit()) {
+                    let topo = entry.path().join("topology");
+                    let siblings = fs::read_to_string(topo.join("core_cpus_list"))
+                        .or_else(|_| fs::read_to_string(topo.join("thread_siblings_list")));
+                    if let Ok(s) = siblings {
+                        let trimmed = s.trim();
+                        if !trimmed.is_empty() {
+                            unique_cores.insert(trimmed.to_string());
+                        }
+                    }
                 }
             }
-            if cores > 0 {
-                return (cores / 2).max(1);
-            }
         }
-        std::thread::available_parallelism()
+        if !unique_cores.is_empty() {
+            return unique_cores.len();
+        }
+
+        let threads = std::thread::available_parallelism()
             .map(|n| n.get().max(1))
-            .unwrap_or(2)
+            .unwrap_or(2);
+        if cfg!(target_arch = "aarch64") {
+            threads
+        } else {
+            (threads / 2).max(1)
+        }
     }
 
     pub fn classify_device(name: &str, total_vram_mib: i64) -> (ElrondHardwareTier, bool) {

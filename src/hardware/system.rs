@@ -106,18 +106,32 @@ pub fn decode_chassis_type(code_str: &str) -> String {
 
 pub fn parse_cpuinfo() -> (String, usize, usize) {
     let mut model = "Unknown CPU".to_string();
+    let mut arm_hw = String::new();
     let mut threads = 0;
     let mut core_ids = std::collections::HashSet::new();
+    let mut has_ht = false;
 
     let path = resolve_sys_path("/proc/cpuinfo");
     if let Ok(content) = fs::read_to_string(path) {
         for line in content.lines() {
-            if line.starts_with("model name") {
+            if line.starts_with("model name") || line.starts_with("Model") {
                 if let Some(pos) = line.find(':') {
                     if model == "Unknown CPU" {
-                        model = line[pos + 1..].trim().to_string();
+                        let val = line[pos + 1..].trim();
+                        if !val.is_empty() {
+                            model = val.to_string();
+                        }
                     }
                 }
+            } else if line.starts_with("Hardware") {
+                if let Some(pos) = line.find(':') {
+                    let val = line[pos + 1..].trim();
+                    if !val.is_empty() && arm_hw.is_empty() {
+                        arm_hw = val.to_string();
+                    }
+                }
+            } else if line.starts_with("flags") && line.contains(" ht ") {
+                has_ht = true;
             } else if line.starts_with("processor") {
                 threads += 1;
             } else if line.starts_with("core id") {
@@ -129,10 +143,27 @@ pub fn parse_cpuinfo() -> (String, usize, usize) {
         }
     }
 
+    if model == "Unknown CPU" {
+        if !arm_hw.is_empty() {
+            model = arm_hw;
+        } else if let Ok(dt_model) = fs::read_to_string(resolve_sys_path("/proc/device-tree/model")) {
+            let clean = dt_model.trim_matches('\0').trim();
+            if !clean.is_empty() {
+                model = clean.to_string();
+            }
+        } else if cfg!(target_arch = "aarch64") {
+            model = "ARM64 Processor".to_string();
+        }
+    }
+
     let cores = if !core_ids.is_empty() {
         core_ids.len()
     } else if threads > 0 {
-        threads / 2
+        if has_ht && !cfg!(target_arch = "aarch64") {
+            (threads / 2).max(1)
+        } else {
+            threads
+        }
     } else {
         1
     };

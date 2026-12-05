@@ -10,6 +10,7 @@ source-code: https://github.com/Antux912012/Mithrandir
 
 platforms:
   amd64:
+  arm64:
 
 apps:
   mithrandir:

@@ -164,10 +164,9 @@ impl AIPage {
             .description("Hardware-tiered Vulkan GPU offload with automatic CPU fallback on localhost:8081")
             .build();
 
-        let initial_probe = ElrondHardwareProbe::probe();
         let elrond_hw_row = ActionRow::builder()
             .title("Hardware &amp; Vulkan Acceleration")
-            .subtitle(initial_probe.summary_badge(ElrondComputeMode::Auto))
+            .subtitle("Probing Vulkan GPU and CPU capabilities...")
             .use_markup(false)
             .build();
         elrond_hw_row.add_prefix(&Image::from_icon_name("ai-elrond"));
@@ -193,22 +192,11 @@ impl AIPage {
             .build();
         elrond_group.add(&compute_row);
 
-        let discovered_models = ElrondEngineController::discover_gguf_models();
-        let default_gguf = discovered_models
-            .first()
-            .map(|p| p.to_string_lossy().to_string())
-            .unwrap_or_default();
-
         let gguf_row = ActionRow::builder()
             .title("Local GGUF Model Path")
-            .subtitle(if discovered_models.is_empty() {
-                "Place .gguf models in ~/.local/share/elrond/models or ~/models".to_string()
-            } else {
-                format!("Detected {} local .gguf model(s)", discovered_models.len())
-            })
+            .subtitle("Scanning ~/.local/share/elrond/models and ~/models...")
             .build();
         let gguf_entry = Entry::builder()
-            .text(&default_gguf)
             .placeholder_text("/path/to/model.gguf")
             .hexpand(true)
             .valign(Align::Center)
@@ -220,10 +208,8 @@ impl AIPage {
             .title("Elrond llama-server Status")
             .subtitle(if ElrondEngineController::is_running() {
                 "Running on http://127.0.0.1:8081/v1"
-            } else if initial_probe.llama_binary.is_some() {
-                "Stopped — ready to launch with Vulkan optimization"
             } else {
-                "llama-server binary not detected in PATH or ~/.local/bin"
+                "Checking llama-server binary..."
             })
             .build();
         let engine_toggle_btn = Button::builder()
@@ -237,6 +223,50 @@ impl AIPage {
             .build();
         engine_ctrl_row.add_suffix(&engine_toggle_btn);
         elrond_group.add(&engine_ctrl_row);
+
+        {
+            let (tx, rx) = async_channel::unbounded::<(
+                crate::ai::ElrondHardwareProbeResult,
+                Vec<std::path::PathBuf>,
+            )>();
+            std::thread::spawn(move || {
+                let probe = ElrondHardwareProbe::probe();
+                let models = ElrondEngineController::discover_gguf_models();
+                let _ = tx.send_blocking((probe, models));
+            });
+
+            let hw_row_cap = elrond_hw_row.clone();
+            let gguf_row_cap = gguf_row.clone();
+            let gguf_entry_cap = gguf_entry.clone();
+            let ctrl_row_cap = engine_ctrl_row.clone();
+            glib::MainContext::default().spawn_local(async move {
+                if let Ok((probe, models)) = rx.recv().await {
+                    hw_row_cap.set_subtitle(&probe.summary_badge(ElrondComputeMode::Auto));
+                    if models.is_empty() {
+                        gguf_row_cap.set_subtitle(
+                            "Place .gguf models in ~/.local/share/elrond/models or ~/models",
+                        );
+                    } else {
+                        gguf_row_cap.set_subtitle(&format!(
+                            "Detected {} local .gguf model(s)",
+                            models.len()
+                        ));
+                        if gguf_entry_cap.text().trim().is_empty() {
+                            if let Some(first) = models.first() {
+                                gguf_entry_cap.set_text(&first.to_string_lossy());
+                            }
+                        }
+                    }
+                    if !ElrondEngineController::is_running() {
+                        ctrl_row_cap.set_subtitle(if probe.llama_binary.is_some() {
+                            "Stopped — ready to launch with Vulkan optimization"
+                        } else {
+                            "llama-server binary not detected in PATH or ~/.local/bin"
+                        });
+                    }
+                }
+            });
+        }
 
         {
             let elrond_hw_row = elrond_hw_row.clone();

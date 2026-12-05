@@ -7,7 +7,7 @@ use adw::{ActionRow, PreferencesGroup, PreferencesPage, SwitchRow, Toast, ToastO
 use std::cell::Cell;
 use std::rc::Rc;
 
-use crate::backend::desktop_opt::{DesktopEnv, DesktopOptimizer};
+use crate::backend::desktop_opt::{DesktopEnv, DesktopOptimizer, OptimizationItem};
 use crate::os_info::detect_os;
 
 pub struct DesktopOptPage;
@@ -45,8 +45,6 @@ impl DesktopOptPage {
         env_group.add(&env_row);
         page.add(&env_group);
 
-        let items = DesktopOptimizer::list_optimizations();
-
         let gnome_group = PreferencesGroup::builder()
             .title("GNOME Optimizations")
             .description(if de == DesktopEnv::Gnome {
@@ -72,51 +70,63 @@ impl DesktopOptPage {
             })
             .build();
 
-        for item in items {
-            let sw = SwitchRow::builder()
-                .title(glib::markup_escape_text(&item.title).as_str())
-                .subtitle(glib::markup_escape_text(&item.subtitle).as_str())
-                .active(item.is_applied)
-                .sensitive(item.applicable)
-                .build();
-
-            let guard = Rc::new(Cell::new(false));
-            let opt_id = item.id.clone();
-            let toast_inner = toast_rc.clone();
-
-            sw.connect_active_notify(move |row| {
-                if guard.get() {
-                    return;
-                }
-                let desired = row.is_active();
-                let res = DesktopOptimizer::set_optimization(&opt_id, desired);
-                match res {
-                    Ok(msg) => {
-                        if let Some(ref ov) = *toast_inner {
-                            ov.add_toast(Toast::new(&msg));
-                        }
-                    }
-                    Err(err) => {
-                        guard.set(true);
-                        row.set_active(!desired);
-                        guard.set(false);
-                        if let Some(ref ov) = *toast_inner {
-                            ov.add_toast(Toast::new(&err));
-                        }
-                    }
-                }
-            });
-
-            match item.category.as_str() {
-                "gnome" => gnome_group.add(&sw),
-                "kde" => kde_group.add(&sw),
-                _ => ubuntu_group.add(&sw),
-            }
-        }
-
         page.add(&gnome_group);
         page.add(&kde_group);
         page.add(&ubuntu_group);
+
+        // Probe gsettings / kreadconfig / systemctl off the main thread
+        let (tx, rx) = async_channel::unbounded::<Vec<OptimizationItem>>();
+        std::thread::spawn(move || {
+            let _ = tx.send_blocking(DesktopOptimizer::list_optimizations());
+        });
+
+        let gg = gnome_group.clone();
+        let kg = kde_group.clone();
+        let ug = ubuntu_group.clone();
+        glib::MainContext::default().spawn_local(async move {
+            if let Ok(items) = rx.recv().await {
+                for item in items {
+                    let sw = SwitchRow::builder()
+                        .title(glib::markup_escape_text(&item.title).as_str())
+                        .subtitle(glib::markup_escape_text(&item.subtitle).as_str())
+                        .active(item.is_applied)
+                        .sensitive(item.applicable)
+                        .build();
+
+                    let guard = Rc::new(Cell::new(false));
+                    let opt_id = item.id.clone();
+                    let toast_inner = toast_rc.clone();
+
+                    sw.connect_active_notify(move |row| {
+                        if guard.get() {
+                            return;
+                        }
+                        let desired = row.is_active();
+                        match DesktopOptimizer::set_optimization(&opt_id, desired) {
+                            Ok(msg) => {
+                                if let Some(ref ov) = *toast_inner {
+                                    ov.add_toast(Toast::new(&msg));
+                                }
+                            }
+                            Err(err) => {
+                                guard.set(true);
+                                row.set_active(!desired);
+                                guard.set(false);
+                                if let Some(ref ov) = *toast_inner {
+                                    ov.add_toast(Toast::new(&err));
+                                }
+                            }
+                        }
+                    });
+
+                    match item.category.as_str() {
+                        "gnome" => gg.add(&sw),
+                        "kde" => kg.add(&sw),
+                        _ => ug.add(&sw),
+                    }
+                }
+            }
+        });
 
         scroller.set_child(Some(&page));
         scroller

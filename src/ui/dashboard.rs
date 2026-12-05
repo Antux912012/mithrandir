@@ -588,21 +588,20 @@ impl DashboardPage {
                     let gpus = SystemMonitor::get_gpus_info();
 
                     // Scan /tmp and ~/.cache/thumbnails only every 30s (10 ticks) to avoid constant disk I/O
-                    let boost_status = if tick % 10 == 0 || cached_temp.is_none() {
-                        let st = SmartBoostEngine::get_boost_status();
-                        cached_temp = Some((st.temp_bytes, st.temp_size_mb, st.temp_size_str.clone()));
-                        st
-                    } else {
-                        let (tb, tm, ts) = cached_temp.as_ref().unwrap().clone();
+                    let boost_status = if let Some((tb, tm, ts)) = cached_temp.as_ref().filter(|_| tick % 10 != 0) {
                         BoostStatus {
                             ram_percent: mem.percent,
                             ram_used_mb: mem.used_mb,
                             ram_total_mb: mem.total_mb,
-                            temp_bytes: tb,
-                            temp_size_mb: tm,
+                            temp_bytes: *tb,
+                            temp_size_mb: *tm,
                             temp_count: 0,
-                            temp_size_str: ts,
+                            temp_size_str: ts.clone(),
                         }
+                    } else {
+                        let st = SmartBoostEngine::get_boost_status();
+                        cached_temp = Some((st.temp_bytes, st.temp_size_mb, st.temp_size_str.clone()));
+                        st
                     };
                     tick = tick.wrapping_add(1);
 

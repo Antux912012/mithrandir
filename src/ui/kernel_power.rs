@@ -198,17 +198,16 @@ impl KernelPowerPage {
         sec_row.add_prefix(&Image::from_icon_name("security-high-symbolic"));
         kmgmt_group.add(&sec_row);
 
-        let dkms_text = KernelManager::dkms_status().unwrap_or_else(|| "dkms not installed".to_string());
         let dkms_row = ActionRow::builder()
             .title("DKMS Kernel Modules")
-            .subtitle(dkms_text.replace('\n', " | "))
+            .subtitle("Checking DKMS status...")
             .use_markup(false)
             .build();
         dkms_row.add_prefix(&Image::from_icon_name("application-x-firmware-symbolic"));
         let dkms_btn = Button::builder()
             .label("Rebuild DKMS")
             .valign(Align::Center)
-            .sensitive(KernelManager::dkms_status().is_some())
+            .sensitive(false)
             .build();
         {
             let toast_rc_dkms = toast_overlay_rc.clone();
@@ -249,80 +248,108 @@ impl KernelPowerPage {
         dkms_row.add_suffix(&dkms_btn);
         kmgmt_group.add(&dkms_row);
 
-        for kernel in KernelManager::list_installed_kernels() {
-            let pkg_label = kernel
-                .package_name
-                .as_deref()
-                .unwrap_or("untracked / custom");
-            let status_tag = if kernel.is_running {
-                "Running"
-            } else if kernel.is_cachyos {
-                "CachyOS"
-            } else {
-                "Installed"
-            };
-            let krow = ActionRow::builder()
-                .title(format!("{} ({})", kernel.version, status_tag))
-                .subtitle(format!(
-                    "Package: {}  |  Initramfs: {}",
-                    pkg_label,
-                    if kernel.has_initramfs { "Present" } else { "Missing" }
-                ))
-                .use_markup(false)
-                .build();
-            krow.add_prefix(&Image::from_icon_name("drive-harddisk-symbolic"));
+        page.add(&kmgmt_group);
 
-            let rm_btn = Button::builder()
-                .label(if kernel.is_running { "Active" } else { "Remove" })
-                .valign(Align::Center)
-                .sensitive(!kernel.is_running)
-                .build();
-            if !kernel.is_running {
-                rm_btn.add_css_class("destructive-action");
-            }
-
-            let kernel_clone = kernel.clone();
-            let toast_rc_k = toast_overlay_rc.clone();
-            let krow_cap = krow.clone();
-            let group_cap = kmgmt_group.clone();
-            rm_btn.connect_clicked(move |btn| {
-                btn.set_sensitive(false);
-                btn.set_label("Removing...");
-                let k_req = kernel_clone.clone();
-                let (tx, rx) = async_channel::unbounded::<Result<String, String>>();
-                std::thread::spawn(move || {
-                    let _ = tx.send_blocking(KernelManager::remove_kernel(&k_req));
-                });
-                let toast_inner = toast_rc_k.clone();
-                let btn_inner = btn.clone();
-                let row_inner = krow_cap.clone();
-                let grp_inner = group_cap.clone();
-                gtk4::glib::MainContext::default().spawn_local(async move {
-                    if let Ok(res) = rx.recv().await {
-                        match res {
-                            Ok(msg) => {
-                                grp_inner.remove(&row_inner);
-                                if let Some(ref ov) = *toast_inner {
-                                    ov.add_toast(Toast::new(&msg));
-                                }
-                            }
-                            Err(err) => {
-                                btn_inner.set_sensitive(true);
-                                btn_inner.set_label("Remove");
-                                if let Some(ref ov) = *toast_inner {
-                                    ov.add_toast(Toast::new(&err));
-                                }
-                            }
-                        }
-                    }
-                });
+        // Load DKMS status and installed kernels asynchronously so startup never blocks on older CPUs
+        {
+            let (tx, rx) =
+                async_channel::unbounded::<(Option<String>, Vec<crate::kernel::InstalledKernel>)>();
+            std::thread::spawn(move || {
+                let dkms = KernelManager::dkms_status();
+                let kernels = KernelManager::list_installed_kernels();
+                let _ = tx.send_blocking((dkms, kernels));
             });
 
-            krow.add_suffix(&rm_btn);
-            kmgmt_group.add(&krow);
-        }
+            let dkms_row_cap = dkms_row.clone();
+            let dkms_btn_cap = dkms_btn.clone();
+            let kmgmt_cap = kmgmt_group.clone();
+            let toast_k_cap = toast_overlay_rc.clone();
 
-        page.add(&kmgmt_group);
+            gtk4::glib::MainContext::default().spawn_local(async move {
+                if let Ok((dkms_opt, kernels)) = rx.recv().await {
+                    if let Some(dkms_text) = dkms_opt {
+                        dkms_row_cap.set_subtitle(&dkms_text.replace('\n', " | "));
+                        dkms_btn_cap.set_sensitive(true);
+                    } else {
+                        dkms_row_cap.set_subtitle("dkms not installed");
+                        dkms_btn_cap.set_sensitive(false);
+                    }
+
+                    for kernel in kernels {
+                        let pkg_label = kernel
+                            .package_name
+                            .as_deref()
+                            .unwrap_or("untracked / custom");
+                        let status_tag = if kernel.is_running {
+                            "Running"
+                        } else if kernel.is_cachyos {
+                            "CachyOS"
+                        } else {
+                            "Installed"
+                        };
+                        let krow = ActionRow::builder()
+                            .title(format!("{} ({})", kernel.version, status_tag))
+                            .subtitle(format!(
+                                "Package: {}  |  Initramfs: {}",
+                                pkg_label,
+                                if kernel.has_initramfs { "Present" } else { "Missing" }
+                            ))
+                            .use_markup(false)
+                            .build();
+                        krow.add_prefix(&Image::from_icon_name("drive-harddisk-symbolic"));
+
+                        let rm_btn = Button::builder()
+                            .label(if kernel.is_running { "Active" } else { "Remove" })
+                            .valign(Align::Center)
+                            .sensitive(!kernel.is_running)
+                            .build();
+                        if !kernel.is_running {
+                            rm_btn.add_css_class("destructive-action");
+                        }
+
+                        let kernel_clone = kernel.clone();
+                        let toast_rc_k = toast_k_cap.clone();
+                        let krow_cap = krow.clone();
+                        let group_cap = kmgmt_cap.clone();
+                        rm_btn.connect_clicked(move |btn| {
+                            btn.set_sensitive(false);
+                            btn.set_label("Removing...");
+                            let k_req = kernel_clone.clone();
+                            let (tx, rx) = async_channel::unbounded::<Result<String, String>>();
+                            std::thread::spawn(move || {
+                                let _ = tx.send_blocking(KernelManager::remove_kernel(&k_req));
+                            });
+                            let toast_inner = toast_rc_k.clone();
+                            let btn_inner = btn.clone();
+                            let row_inner = krow_cap.clone();
+                            let grp_inner = group_cap.clone();
+                            gtk4::glib::MainContext::default().spawn_local(async move {
+                                if let Ok(res) = rx.recv().await {
+                                    match res {
+                                        Ok(msg) => {
+                                            grp_inner.remove(&row_inner);
+                                            if let Some(ref ov) = *toast_inner {
+                                                ov.add_toast(Toast::new(&msg));
+                                            }
+                                        }
+                                        Err(err) => {
+                                            btn_inner.set_sensitive(true);
+                                            btn_inner.set_label("Remove");
+                                            if let Some(ref ov) = *toast_inner {
+                                                ov.add_toast(Toast::new(&err));
+                                            }
+                                        }
+                                    }
+                                }
+                            });
+                        });
+
+                        krow.add_suffix(&rm_btn);
+                        kmgmt_cap.add(&krow);
+                    }
+                }
+            });
+        }
 
         // ---------------------------------------------------------
         // 3. CPU Frequency Scaling & Power Profile Group

@@ -8,7 +8,13 @@ cd "${ROOT_DIR}"
 
 VERSION=$(grep -m1 '^version' "${ROOT_DIR}/Cargo.toml" | sed -E 's/.*"([^"]+)".*/\1/')
 APP_ID="io.github.antux912012.Mithrandir"
-DEB_NAME="mithrandir_${VERSION}_amd64.deb"
+HOST_ARCH=$(uname -m)
+if [[ "${HOST_ARCH}" == "aarch64" || "${HOST_ARCH}" == "arm64" ]]; then
+  DEB_ARCH="arm64"
+else
+  DEB_ARCH="amd64"
+fi
+DEB_NAME="mithrandir_${VERSION}_${DEB_ARCH}.deb"
 PKG_DIR="${ROOT_DIR}/target/pkg-deb"
 
 echo "==> Building Mithrandir Debian package (${DEB_NAME})..."
@@ -44,7 +50,7 @@ Package: mithrandir
 Version: ${VERSION}
 Section: utils
 Priority: optional
-Architecture: amd64
+Architecture: ${DEB_ARCH}
 Maintainer: Antonio De Gaetano <antux912012@users.noreply.github.com>
 Depends: libgtk-4-1, libadwaita-1-0, libglib2.0-0, policykit-1 | pkexec, hicolor-icon-theme
 Homepage: https://github.com/Antux912012/mithrandir

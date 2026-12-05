@@ -6,7 +6,13 @@ ROOT_DIR="$(cd "${SCRIPT_DIR}/.." && pwd)"
 
 VERSION=$(grep -m1 '^version' "${ROOT_DIR}/Cargo.toml" | sed -E 's/.*"([^"]+)".*/\1/')
 APP_ID="io.github.antux912012.Mithrandir"
-RPM_NAME="mithrandir-${VERSION}-1.x86_64.rpm"
+HOST_ARCH=$(uname -m)
+if [[ "${HOST_ARCH}" == "aarch64" || "${HOST_ARCH}" == "arm64" ]]; then
+  RPM_ARCH="aarch64"
+else
+  RPM_ARCH="x86_64"
+fi
+RPM_NAME="mithrandir-${VERSION}-1.${RPM_ARCH}.rpm"
 
 echo "==> Building Mithrandir RPM package (${RPM_NAME})..."
 
@@ -72,7 +78,7 @@ EOF
 
 podman run --rm --network=none --userns=keep-id \
   -v "${ROOT_DIR}:/workspace:Z" -w /workspace localhost/dev-fedora \
-  rpmbuild -bb --define "_topdir /workspace/target/pkg-rpm" --target x86_64 "/workspace/target/pkg-rpm/SPECS/mithrandir.spec"
+  rpmbuild -bb --define "_topdir /workspace/target/pkg-rpm" --target "${RPM_ARCH}" "/workspace/target/pkg-rpm/SPECS/mithrandir.spec"
 
 BUILT_RPM=$(find "${RPM_TOP}/RPMS" -name "mithrandir-*.rpm" | head -n1)
 cp "${BUILT_RPM}" "${ROOT_DIR}/${RPM_NAME}"

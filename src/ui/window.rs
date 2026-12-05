@@ -84,6 +84,7 @@ impl MithrandirWindow {
             .hexpand(true)
             .vexpand(true)
             .transition_type(gtk4::StackTransitionType::Crossfade)
+            .transition_duration(150)
             .build();
 
         let page_dashboard = DashboardPage::build(Some(toast_overlay.clone()));
@@ -176,9 +177,16 @@ impl MithrandirWindow {
             NavSpec {
                 id: "kernel_power",
                 label: "Kernel & Power",
-                subtitle: "BORE scheduler, CPU governors & ASPM",
+                subtitle: "BORE scheduler, installed kernels, DKMS & CPU governors",
                 icon: "speedometer-symbolic",
                 section: Some("PERFORMANCE & HARDWARE"),
+            },
+            NavSpec {
+                id: "gaming",
+                label: "Gaming",
+                subtitle: "Proton sysctl, GameMode, shader cache & performance",
+                icon: "applications-games-symbolic",
+                section: None,
             },
             NavSpec {
                 id: "hardware",
@@ -199,7 +207,7 @@ impl MithrandirWindow {
                 label: "Services",
                 subtitle: "Manage systemd units",
                 icon: "emblem-system-symbolic",
-                section: Some("SYSTEM & RECOVERY"),
+                section: Some("SYSTEM & UPDATES"),
             },
             NavSpec {
                 id: "autostart",
@@ -211,7 +219,7 @@ impl MithrandirWindow {
             NavSpec {
                 id: "uninstaller",
                 label: "Uninstaller",
-                subtitle: "Remove native, Flatpak, Snap & Pip apps",
+                subtitle: "Native, Flatpak, Snap, pip, uv, Conda, npm & Containers",
                 icon: "system-software-install-symbolic",
                 section: None,
             },
@@ -227,13 +235,6 @@ impl MithrandirWindow {
                 label: "Desktop & Distro",
                 subtitle: "GNOME, KDE Plasma & Ubuntu-family tuning",
                 icon: "preferences-desktop-display-symbolic",
-                section: None,
-            },
-            NavSpec {
-                id: "gaming",
-                label: "Gaming",
-                subtitle: "Proton sysctl, GameMode, shader cache & performance",
-                icon: "applications-games-symbolic",
                 section: None,
             },
             NavSpec {

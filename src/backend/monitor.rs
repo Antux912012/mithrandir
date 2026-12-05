@@ -587,11 +587,25 @@ impl SystemMonitor {
             let mut cpu_model = String::new();
             if let Ok(cpuinfo) = fs::read_to_string("/proc/cpuinfo") {
                 for line in cpuinfo.lines() {
-                    if line.contains("model name") {
+                    if line.contains("model name")
+                        || line.starts_with("Model")
+                        || line.starts_with("Hardware")
+                    {
                         if let Some((_, val)) = line.split_once(':') {
-                            cpu_model = val.trim().to_string();
-                            break;
+                            let trimmed = val.trim();
+                            if !trimmed.is_empty() {
+                                cpu_model = trimmed.to_string();
+                                break;
+                            }
                         }
+                    }
+                }
+            }
+            if cpu_model.is_empty() {
+                if let Ok(dt_model) = fs::read_to_string("/proc/device-tree/model") {
+                    let clean = dt_model.trim_matches('\0').trim();
+                    if !clean.is_empty() {
+                        cpu_model = clean.to_string();
                     }
                 }
             }
