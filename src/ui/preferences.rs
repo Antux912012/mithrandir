@@ -184,15 +184,14 @@ impl PreferencesDialog {
         let optional_tabs = [
             ("hardware", "Hardware Inspector", "computer-symbolic"),
             ("kernel_power", "Kernel & CPU Schedulers", "speedometer-symbolic"),
-            ("ai", "AI Optimizer", "starred-symbolic"),
+            ("ai", "Elrond AI", "ai-elrond"),
             ("cleaner", "System Cleaner", "edit-clear-all-symbolic"),
             ("processes", "Process Manager", "view-list-bullet-symbolic"),
             ("services", "System Services", "emblem-system-symbolic"),
             ("autostart", "Startup Applications", "system-run-symbolic"),
             ("uninstaller", "Software Uninstaller", "system-software-install-symbolic"),
             ("btrfs", "BTRFS Snapshots", "drive-harddisk-symbolic"),
-            ("grub", "GRUB & Coreboot", "preferences-system-symbolic"),
-            ("plymouth", "Plymouth Splash", "preferences-desktop-wallpaper-symbolic"),
+            ("desktop_opt", "Desktop & Distro", "preferences-desktop-display-symbolic"),
         ];
 
         let disabled_tabs = settings.disabled_tabs.clone();

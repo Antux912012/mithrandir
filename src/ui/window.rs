@@ -17,10 +17,9 @@ use crate::ui::autostart::AutostartPage;
 use crate::ui::btrfs::BtrfsPage;
 use crate::ui::cleaner::CleanerPage;
 use crate::ui::dashboard::DashboardPage;
-use crate::ui::grub::GrubPage;
+use crate::ui::desktop_opt::DesktopOptPage;
 use crate::ui::hardware::HardwarePage;
 use crate::ui::kernel_power::KernelPowerPage;
-use crate::ui::plymouth::PlymouthPage;
 use crate::ui::preferences::PreferencesDialog;
 use crate::ui::processes::ProcessesPage;
 use crate::ui::services::ServicesPage;
@@ -95,12 +94,11 @@ impl MithrandirWindow {
         let page_autostart = AutostartPage::build();
         let page_uninstaller = UninstallerPage::build();
         let page_btrfs = BtrfsPage::build();
-        let page_grub = GrubPage::build(Some(toast_overlay.clone()));
-        let page_plymouth = PlymouthPage::build(Some(toast_overlay.clone()));
+        let page_desktop_opt = DesktopOptPage::build(Some(toast_overlay.clone()));
 
         stack.add_titled(&page_dashboard, Some("dashboard"), "Overview");
         stack.add_titled(&page_cleaner, Some("cleaner"), "Smart Cleaner");
-        stack.add_titled(&page_ai, Some("ai"), "AI Assistant");
+        stack.add_titled(&page_ai, Some("ai"), "Elrond AI");
         stack.add_titled(&page_kernel_power, Some("kernel_power"), "Kernel & Power");
         stack.add_titled(&page_hardware, Some("hardware"), "Hardware");
         stack.add_titled(&page_processes, Some("processes"), "Processes");
@@ -108,8 +106,7 @@ impl MithrandirWindow {
         stack.add_titled(&page_autostart, Some("autostart"), "Startup Apps");
         stack.add_titled(&page_uninstaller, Some("uninstaller"), "Uninstaller");
         stack.add_titled(&page_btrfs, Some("btrfs"), "BTRFS Snapshots");
-        stack.add_titled(&page_grub, Some("grub"), "GRUB Bootloader");
-        stack.add_titled(&page_plymouth, Some("plymouth"), "Plymouth Splash");
+        stack.add_titled(&page_desktop_opt, Some("desktop_opt"), "Desktop & Distro");
 
         content_toolbar.set_content(Some(&stack));
         let content_nav_page = NavigationPage::builder()
@@ -165,9 +162,9 @@ impl MithrandirWindow {
             },
             NavSpec {
                 id: "ai",
-                label: "AI Assistant",
-                subtitle: "One-click triage & natural-language tuning",
-                icon: "starred-symbolic",
+                label: "Elrond AI",
+                subtitle: "Elrond Vulkan llama.cpp, local agents & diagnostics",
+                icon: "ai-elrond",
                 section: None,
             },
             NavSpec {
@@ -220,17 +217,10 @@ impl MithrandirWindow {
                 section: None,
             },
             NavSpec {
-                id: "grub",
-                label: "GRUB & Coreboot",
-                subtitle: "Boot parameters, theming, fonts, resolution & Coreboot",
-                icon: "preferences-system-symbolic",
-                section: None,
-            },
-            NavSpec {
-                id: "plymouth",
-                label: "Plymouth Splash",
-                subtitle: "Boot splash themes, preview & initramfs rebuild",
-                icon: "preferences-desktop-wallpaper-symbolic",
+                id: "desktop_opt",
+                label: "Desktop & Distro",
+                subtitle: "GNOME, KDE Plasma & Ubuntu-family tuning",
+                icon: "preferences-desktop-display-symbolic",
                 section: None,
             },
         ];
@@ -553,7 +543,6 @@ impl MithrandirWindow {
                 ("kernel_power", "02-kernel-power.png"),
                 ("cleaner", "03-cleaner.png"),
                 ("uninstaller", "04-uninstaller.png"),
-                ("grub", "05-grub.png"),
                 ("ai", "06-ai-optimizer.png"),
             ];
 

@@ -11,8 +11,8 @@ use std::cell::RefCell;
 use std::rc::Rc;
 use std::sync::mpsc;
 use crate::ai::{
-    AIClient, ChatMessage, LocalAgentBridge, LocalServerDetector,
-    SafetyGuard, AIOptimizerEngine,
+    AIClient, AIOptimizerEngine, ChatMessage, ElrondComputeMode, ElrondEngineController,
+    ElrondHardwareProbe, LocalAgentBridge, LocalServerDetector, SafetyGuard,
 };
 use crate::backend::host_bridge::HostBridge;
 use crate::backend::settings::AppSettings;
@@ -27,9 +27,10 @@ fn provider_info_from_index(idx: u32) -> (&'static str, &'static str, &'static s
         5 => ("lmstudio", "http://localhost:1234/v1", "nemotron"),
         6 => ("ollama", "http://localhost:11434/v1", "nemotron"),
         7 => ("llamacpp", "http://localhost:8080/v1", "default"),
-        8 => ("openai", "https://api.openai.com/v1", "gpt-4o-mini"),
-        9 => ("claude", "https://api.anthropic.com/v1", "claude-3-7-sonnet-latest"),
-        10 => ("gemini", "https://generativelanguage.googleapis.com/v1beta", "gemini-2.0-flash"),
+        8 => ("elrond", "http://127.0.0.1:8081/v1", "local-gguf"),
+        9 => ("openai", "https://api.openai.com/v1", "gpt-4o-mini"),
+        10 => ("claude", "https://api.anthropic.com/v1", "claude-3-7-sonnet-latest"),
+        11 => ("gemini", "https://generativelanguage.googleapis.com/v1beta", "gemini-2.0-flash"),
         _ => ("custom", "http://localhost:8000/v1", "default"),
     }
 }
@@ -44,11 +45,12 @@ fn provider_index_from_id(id: &str) -> u32 {
         "lmstudio" => 5,
         "ollama" => 6,
         "llamacpp" => 7,
-        "openai" => 8,
-        "claude" => 9,
-        "gemini" => 10,
-        "custom" => 11,
-        _ => 8,
+        "elrond" => 8,
+        "openai" => 9,
+        "claude" => 10,
+        "gemini" => 11,
+        "custom" => 12,
+        _ => 9,
     }
 }
 
@@ -83,18 +85,18 @@ impl AIPage {
         let toast_rc = Rc::new(toast_overlay);
 
         // ---------------------------------------------------------
-        // 1. One-Click AI Optimization Triage
+        // 1. One-Click Elrond AI Optimization Triage
         // ---------------------------------------------------------
         let optimizer_group = PreferencesGroup::builder()
-            .title("AI System Optimizer")
-            .description("Real-time GNU/Linux tuning and automated diagnostic fixes via local agents or model APIs")
+            .title("Elrond AI System Optimizer")
+            .description("Real-time GNU/Linux tuning and automated diagnostic fixes via Elrond Vulkan llama.cpp, local agents, or model APIs")
             .build();
 
         let triage_action_row = ActionRow::builder()
             .title("System Health &amp; Performance Triage")
             .subtitle("Analyze kernel schedulers, memory pressure, storage caches, and systemd units")
             .build();
-        triage_action_row.add_prefix(&Image::from_icon_name("starred-symbolic"));
+        triage_action_row.add_prefix(&Image::from_icon_name("ai-elrond"));
 
         let run_triage_btn = Button::builder()
             .label("Run AI Optimization Triage")
@@ -155,6 +157,135 @@ impl AIPage {
         agents_group.add(&agents_expander);
 
         // ---------------------------------------------------------
+        // 2b. Elrond Managed Engine (llama.cpp + Vulkan)
+        // ---------------------------------------------------------
+        let elrond_group = PreferencesGroup::builder()
+            .title("Elrond Managed Engine (llama.cpp + Vulkan)")
+            .description("Hardware-tiered Vulkan GPU offload with automatic CPU fallback on localhost:8081")
+            .build();
+
+        let initial_probe = ElrondHardwareProbe::probe();
+        let elrond_hw_row = ActionRow::builder()
+            .title("Hardware &amp; Vulkan Acceleration")
+            .subtitle(initial_probe.summary_badge(ElrondComputeMode::Auto))
+            .use_markup(false)
+            .build();
+        elrond_hw_row.add_prefix(&Image::from_icon_name("ai-elrond"));
+
+        let probe_hw_btn = Button::builder()
+            .label("Probe Vulkan")
+            .css_classes(vec!["pill"])
+            .valign(Align::Center)
+            .build();
+        elrond_hw_row.add_suffix(&probe_hw_btn);
+        elrond_group.add(&elrond_hw_row);
+
+        let compute_modes = gtk4::StringList::new(&[
+            "Auto (Vulkan GPU Preferred)",
+            "Force Vulkan GPU",
+            "Force CPU Only",
+        ]);
+        let compute_row = ComboRow::builder()
+            .title("Compute Backend")
+            .subtitle("Automatically selects Tier 1–4 Vulkan GPU or falls back to CPU")
+            .model(&compute_modes)
+            .selected(0)
+            .build();
+        elrond_group.add(&compute_row);
+
+        let discovered_models = ElrondEngineController::discover_gguf_models();
+        let default_gguf = discovered_models
+            .first()
+            .map(|p| p.to_string_lossy().to_string())
+            .unwrap_or_default();
+
+        let gguf_row = ActionRow::builder()
+            .title("Local GGUF Model Path")
+            .subtitle(if discovered_models.is_empty() {
+                "Place .gguf models in ~/.local/share/elrond/models or ~/models".to_string()
+            } else {
+                format!("Detected {} local .gguf model(s)", discovered_models.len())
+            })
+            .build();
+        let gguf_entry = Entry::builder()
+            .text(&default_gguf)
+            .placeholder_text("/path/to/model.gguf")
+            .hexpand(true)
+            .valign(Align::Center)
+            .build();
+        gguf_row.add_suffix(&gguf_entry);
+        elrond_group.add(&gguf_row);
+
+        let engine_ctrl_row = ActionRow::builder()
+            .title("Elrond llama-server Status")
+            .subtitle(if ElrondEngineController::is_running() {
+                "Running on http://127.0.0.1:8081/v1"
+            } else if initial_probe.llama_binary.is_some() {
+                "Stopped — ready to launch with Vulkan optimization"
+            } else {
+                "llama-server binary not detected in PATH or ~/.local/bin"
+            })
+            .build();
+        let engine_toggle_btn = Button::builder()
+            .label(if ElrondEngineController::is_running() {
+                "Stop Engine"
+            } else {
+                "Start Elrond Engine"
+            })
+            .css_classes(vec!["suggested-action"])
+            .valign(Align::Center)
+            .build();
+        engine_ctrl_row.add_suffix(&engine_toggle_btn);
+        elrond_group.add(&engine_ctrl_row);
+
+        {
+            let elrond_hw_row = elrond_hw_row.clone();
+            let compute_row = compute_row.clone();
+            probe_hw_btn.connect_clicked(move |_| {
+                let mode = ElrondComputeMode::from_index(compute_row.selected());
+                let res = ElrondHardwareProbe::probe();
+                elrond_hw_row.set_subtitle(&res.summary_badge(mode));
+            });
+        }
+
+        {
+            let compute_row = compute_row.clone();
+            let gguf_entry = gguf_entry.clone();
+            let engine_ctrl_row = engine_ctrl_row.clone();
+            let toast_rc = toast_rc.clone();
+            engine_toggle_btn.connect_clicked(move |btn| {
+                if ElrondEngineController::is_running() {
+                    ElrondEngineController::stop_managed_server();
+                    btn.set_label("Start Elrond Engine");
+                    btn.remove_css_class("destructive-action");
+                    btn.add_css_class("suggested-action");
+                    engine_ctrl_row.set_subtitle("Stopped");
+                    return;
+                }
+
+                let model_path = gguf_entry.text().trim().to_string();
+                let mode = ElrondComputeMode::from_index(compute_row.selected());
+                match ElrondEngineController::start_managed_server(&model_path, mode) {
+                    Ok(msg) => {
+                        btn.set_label("Stop Engine");
+                        btn.remove_css_class("suggested-action");
+                        btn.add_css_class("destructive-action");
+                        engine_ctrl_row.set_subtitle(&msg);
+                        if let Some(ref toast_ov) = *toast_rc {
+                            toast_ov.add_toast(Toast::new(&msg));
+                        }
+                    }
+                    Err(err) => {
+                        engine_ctrl_row.set_subtitle(&err);
+                        if let Some(ref toast_ov) = *toast_rc {
+                            toast_ov.add_toast(Toast::new(&err));
+                        }
+                    }
+                }
+            });
+        }
+
+        // ---------------------------------------------------------
         // 3. Provider & Model Configuration
         // ---------------------------------------------------------
         let provider_group = PreferencesGroup::builder()
@@ -171,6 +302,7 @@ impl AIPage {
             "LM Studio (Local Offline — localhost:1234)",
             "Ollama (Local Offline — localhost:11434)",
             "llama.cpp Server (Local Offline — localhost:8080)",
+            "Elrond Managed llama.cpp (Vulkan — localhost:8081)",
             "OpenAI API (Cloud)",
             "Anthropic Claude API (Cloud)",
             "Google Gemini API (Cloud)",
@@ -341,6 +473,7 @@ impl AIPage {
         root_box.append(&task_group);
         root_box.append(&provider_group);
         root_box.append(&agents_group);
+        root_box.append(&elrond_group);
 
         let clamp = Clamp::builder()
             .maximum_size(900)

@@ -1,7 +1,8 @@
 use gtk4::glib;
 use gtk4::prelude::*;
 use gtk4::{
-    Align, Box as GtkBox, Button, ListBox, Orientation, ScrolledWindow, SearchEntry, ToggleButton,
+    Align, Box as GtkBox, Button, FlowBox, ListBox, Orientation, ScrolledWindow, SearchEntry,
+    SelectionMode, ToggleButton,
 };
 use libadwaita as adw;
 use adw::prelude::*;
@@ -28,22 +29,36 @@ impl UninstallerPage {
             .margin_end(24)
             .build();
 
-        // Filter Pills: Native, Flatpak, Snap, Python
-        let filter_bar = GtkBox::builder()
-            .orientation(Orientation::Horizontal)
-            .spacing(10)
+        // Filter Pills: Native, Flatpak, Snap, pip, uv, Conda, npm, Containers
+        let filter_bar = FlowBox::builder()
+            .selection_mode(SelectionMode::None)
+            .row_spacing(8)
+            .column_spacing(8)
             .halign(Align::Center)
+            .max_children_per_line(8)
             .build();
 
         let btn_native = ToggleButton::builder().label("Native System").active(true).css_classes(vec!["pill"]).build();
         let btn_flatpak = ToggleButton::builder().label("Flatpak").group(&btn_native).css_classes(vec!["pill"]).build();
         let btn_snap = ToggleButton::builder().label("Snap").group(&btn_native).css_classes(vec!["pill"]).build();
-        let btn_python = ToggleButton::builder().label("Python (pip)").group(&btn_native).css_classes(vec!["pill"]).build();
+        let btn_python = ToggleButton::builder().label("pip").group(&btn_native).css_classes(vec!["pill"]).build();
+        let btn_uv = ToggleButton::builder().label("uv Tools").group(&btn_native).css_classes(vec!["pill"]).build();
+        let btn_conda = ToggleButton::builder().label("Conda").group(&btn_native).css_classes(vec!["pill"]).build();
+        let btn_npm = ToggleButton::builder().label("npm").group(&btn_native).css_classes(vec!["pill"]).build();
+        let btn_container = ToggleButton::builder().label("Podman / Docker").group(&btn_native).css_classes(vec!["pill"]).build();
 
-        filter_bar.append(&btn_native);
-        filter_bar.append(&btn_flatpak);
-        filter_bar.append(&btn_snap);
-        filter_bar.append(&btn_python);
+        for btn in [
+            &btn_native,
+            &btn_flatpak,
+            &btn_snap,
+            &btn_python,
+            &btn_uv,
+            &btn_conda,
+            &btn_npm,
+            &btn_container,
+        ] {
+            filter_bar.insert(btn, -1);
+        }
         root_box.append(&filter_bar);
 
         // Search
@@ -186,6 +201,10 @@ impl UninstallerPage {
             (&btn_flatpak, "flatpak"),
             (&btn_snap, "snap"),
             (&btn_python, "python"),
+            (&btn_uv, "uv"),
+            (&btn_conda, "conda"),
+            (&btn_npm, "npm"),
+            (&btn_container, "container"),
         ] {
             let lt = load_type.clone();
             btn.connect_toggled(move |b| {

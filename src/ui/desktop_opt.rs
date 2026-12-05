@@ -1,0 +1,124 @@
+use gtk4::glib;
+use gtk4::prelude::*;
+use gtk4::{Image, ScrolledWindow};
+use libadwaita as adw;
+use adw::prelude::*;
+use adw::{ActionRow, PreferencesGroup, PreferencesPage, SwitchRow, Toast, ToastOverlay};
+use std::cell::Cell;
+use std::rc::Rc;
+
+use crate::backend::desktop_opt::{DesktopEnv, DesktopOptimizer};
+use crate::os_info::detect_os;
+
+pub struct DesktopOptPage;
+
+impl DesktopOptPage {
+    pub fn build(toast_overlay: Option<ToastOverlay>) -> ScrolledWindow {
+        let scroller = ScrolledWindow::builder()
+            .vexpand(true)
+            .hexpand(true)
+            .kinetic_scrolling(true)
+            .build();
+
+        let page = PreferencesPage::new();
+        let toast_rc = Rc::new(toast_overlay);
+        let de = DesktopEnv::detect();
+        let os = detect_os();
+        let is_ubuntu = DesktopOptimizer::is_ubuntu_like();
+
+        // Environment Header Group
+        let env_group = PreferencesGroup::builder()
+            .title("Detected Environment")
+            .description("Tailored optimizations for GNOME, KDE Plasma, and Ubuntu / Ubuntu-like distributions")
+            .build();
+
+        let env_row = ActionRow::builder()
+            .title(format!("Desktop: {}  |  Distro: {}", de.label(), os.pretty_name))
+            .subtitle(if is_ubuntu {
+                "Ubuntu / Ubuntu-like family detected — APT, Snap, and desktop sysctl tuning enabled"
+            } else {
+                "Non-Ubuntu distro detected — Desktop Environment optimizations remain available"
+            })
+            .use_markup(false)
+            .build();
+        env_row.add_prefix(&Image::from_icon_name("preferences-system-symbolic"));
+        env_group.add(&env_row);
+        page.add(&env_group);
+
+        let items = DesktopOptimizer::list_optimizations();
+
+        let gnome_group = PreferencesGroup::builder()
+            .title("GNOME Optimizations")
+            .description(if de == DesktopEnv::Gnome {
+                "Active GNOME session detected"
+            } else {
+                "GNOME session not currently active"
+            })
+            .build();
+        let kde_group = PreferencesGroup::builder()
+            .title("KDE Plasma Optimizations")
+            .description(if de == DesktopEnv::Kde {
+                "Active KDE Plasma session detected"
+            } else {
+                "KDE Plasma session not currently active"
+            })
+            .build();
+        let ubuntu_group = PreferencesGroup::builder()
+            .title("Ubuntu &amp; Ubuntu-Like Optimizations")
+            .description(if is_ubuntu {
+                "Active Ubuntu-family distribution detected"
+            } else {
+                "Ubuntu-family distribution not detected"
+            })
+            .build();
+
+        for item in items {
+            let sw = SwitchRow::builder()
+                .title(glib::markup_escape_text(&item.title).as_str())
+                .subtitle(glib::markup_escape_text(&item.subtitle).as_str())
+                .active(item.is_applied)
+                .sensitive(item.applicable)
+                .build();
+
+            let guard = Rc::new(Cell::new(false));
+            let opt_id = item.id.clone();
+            let toast_inner = toast_rc.clone();
+
+            sw.connect_active_notify(move |row| {
+                if guard.get() {
+                    return;
+                }
+                let desired = row.is_active();
+                let res = DesktopOptimizer::set_optimization(&opt_id, desired);
+                match res {
+                    Ok(msg) => {
+                        if let Some(ref ov) = *toast_inner {
+                            ov.add_toast(Toast::new(&msg));
+                        }
+                    }
+                    Err(err) => {
+                        guard.set(true);
+                        row.set_active(!desired);
+                        guard.set(false);
+                        if let Some(ref ov) = *toast_inner {
+                            ov.add_toast(Toast::new(&err));
+                        }
+                    }
+                }
+            });
+
+            match item.category.as_str() {
+                "gnome" => gnome_group.add(&sw),
+                "kde" => kde_group.add(&sw),
+                _ => ubuntu_group.add(&sw),
+            }
+        }
+
+        page.add(&gnome_group);
+        page.add(&kde_group);
+        page.add(&ubuntu_group);
+
+        scroller.set_child(Some(&page));
+        scroller
+    }
+}
