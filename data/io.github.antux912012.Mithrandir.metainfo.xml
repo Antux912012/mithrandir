@@ -91,6 +91,17 @@
   </branding>
   <content_rating type="oars-1.1" />
   <releases>
+    <release version="1.4.2" date="2026-12-05">
+      <description>
+        <p>Mithrandir v1.4.2 Kernel &amp; DKMS Management, Gaming, Firmware/UEFI &amp; ARM64:</p>
+        <ul>
+          <li>Kernel &amp; DKMS Management: Added installed kernel discovery, safe old-kernel removal, active LSM/SquashFS readiness checks, and DKMS autoinstall rebuilds.</li>
+          <li>Gaming Optimization Tab: Added SteamOS vm.max_map_count, split-lock mitigation toggle, NMI watchdog toggle, GameMode service control, and 12 GB shader cache tuning.</li>
+          <li>Firmware &amp; UEFI (fwupd) Tab: Added LVFS metadata refresh, device/update inspection, firmware update installation, and Reboot to BIOS/UEFI Setup.</li>
+          <li>Cross-Device Performance &amp; ARM64: Moved startup probes off the UI thread for instant launch on older CPUs (e.g. Intel 4th gen) and added initial aarch64/arm64 hardware and packaging support.</li>
+        </ul>
+      </description>
+    </release>
     <release version="1.4.1" date="2026-12-05">
       <description>
         <p>Mithrandir v1.4.1 Elrond Vulkan AI, Desktop/Distro Tuning &amp; Unified Package Management:</p>

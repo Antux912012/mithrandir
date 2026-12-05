@@ -10,11 +10,11 @@
 </p>
 
 <p align="center">
-  <a href="#-installation"><img src="https://img.shields.io/badge/version-1.3.1-brightgreen.svg" alt="Version" /></a>
+  <a href="#-installation"><img src="https://img.shields.io/badge/version-1.4.2-brightgreen.svg" alt="Version" /></a>
   <a href="https://www.gnu.org/licenses/gpl-3.0"><img src="https://img.shields.io/badge/License-GPL--3.0--or--later-blue.svg" alt="License: GPL-3.0-or-later" /></a>
   <a href="https://gtk.org/"><img src="https://img.shields.io/badge/GUI-GTK%204%20%7C%20Libadwaita-brightgreen.svg" alt="GTK4 & Libadwaita" /></a>
   <a href="https://www.rust-lang.org/"><img src="https://img.shields.io/badge/Rust-1.80%2B-informational.svg" alt="Rust 1.80+" /></a>
-  <a href="https://github.com/Antux912012/mithrandir"><img src="https://img.shields.io/badge/Platform-GNU%2FLinux-orange.svg" alt="Platform" /></a>
+  <a href="https://github.com/Antux912012/mithrandir"><img src="https://img.shields.io/badge/Platform-GNU%2FLinux%20(x86__64%20%7C%20arm64)-orange.svg" alt="Platform" /></a>
 </p>
 
 ---
@@ -25,10 +25,14 @@
 **Mithrandir** is a blazing-fast, native system optimizer, deep cleaner, telemetry monitor, BORE kernel scheduler controller, and hardware power optimizer written in **Rust** with **GTK4** and **Libadwaita**, engineered for instant startup, minimal memory footprint, and robust multi-distribution compatibility.
 
 > [!NOTE]
-> **What's New in v1.2.0:**
-> - 🎨 **GNOME / Libadwaita HIG UI Redesign**: Native `adw::NavigationSplitView` with grouped sidebar sections (`Overview & Care`, `Performance & Hardware`, `System & Recovery`), responsive `720sp` mobile/tablet breakpoint, authentic flat Libadwaita surface styling, and clean result-first layouts.
-> - 🤖 **Result-First AI Assistant**: One-click System Health Triage and Interactive Assistant promoted to the top, wrapping `FlowBox` quick-action chips, and collapsed provider/model configuration expander.
-> - 🛡️ **Critical Bug & Safety Fixes**: Safe Snap `.cache`-only cleaning (preserving Snap configs/profiles), complete Browser cache coverage (including Brave & Edge), poisoned-mutex resilience, RAII Smart Boost guard, normalized `SafetyGuard` command checks, and Pango markup escaping.
+> **What's New in v1.4.2:**
+> - 🧠 **Elrond AI + Vulkan `llama.cpp`**: Integrated Elrond AI branding/icons and hardware-tiered `llama-server` orchestration with Vulkan GPU detection and automatic CPU fallback.
+> - 🎮 **Gaming Optimization Tab**: Selectable tweaks for `PowerPreset::Gaming`, SteamOS `vm.max_map_count=2147483642`, `kernel.split_lock_mitigate=0`, `kernel.nmi_watchdog=0`, `gamemoded`, and 12 GB Mesa/NVIDIA shader caches.
+> - 🔄 **Firmware & UEFI (`fwupd`) Tab**: LVFS metadata refresh, firmware update installation, device inspection, and **Restart to BIOS / UEFI Setup** (`systemctl reboot --firmware-setup`).
+> - 🧩 **Kernel & DKMS Management**: Installed kernel inspection, safe old-kernel removal (refusing active kernel), active LSM/AppArmor/SquashFS readiness, and `dkms autoinstall`.
+> - 🖥️ **Desktop & Distro Tuning**: Dedicated optimizations for **GNOME**, **KDE Plasma**, and **Ubuntu / Ubuntu-like** distributions.
+> - 📦 **Unified Dev & Container Package Management**: Consistent listing and removal for Native (`apt`/`dnf`/`pacman`), Flatpak, Snap, `pip`, `uv` tools, Conda environments, global `npm`, and Podman/Docker images.
+> - ⚡ **Cross-Device Performance & Initial ARM64 Support**: Asynchronous UI probing for instant startup on older CPUs (e.g., Intel 4th gen Haswell) and initial `aarch64`/`arm64` hardware/packaging support.
 
 ---
 
@@ -42,13 +46,9 @@
 | :---: | :---: |
 | ![Cleaner](data/screenshots/03-cleaner.png) | ![Uninstaller](data/screenshots/04-uninstaller.png) |
 
-| 🤖 Multi-Provider AI Optimizer & Agents | ⚙️ GNOME 47 Accent Colors & Acceleration |
+| 🤖 Elrond AI Optimizer & Vulkan `llama.cpp` | ⚙️ GNOME Accent Colors & Acceleration |
 | :---: | :---: |
 | ![AI Optimizer](data/screenshots/06-ai-optimizer.png) | ![Preferences](data/screenshots/07-preferences.png) |
-
-<p align="center">
-  <img src="data/screenshots/05-grub.png" width="90%" alt="GRUB Bootloader Configuration" />
-</p>
 
 ---
 
@@ -58,16 +58,19 @@
 | :--- | :--- | :--- |
 | **System Dashboard & Telemetry** | CPU, Dual GPU, Network Rx/Tx, Thermal Zones, Battery Wh/Health, Host Specs | ✅ Active |
 | **Hardware Inspection & Guide** | Check Your Hardware integration: Battery FRU/health, NVMe/SATA, RAM SODIMM, EDID display, PCI network & parts replacement | ✅ Active |
-| **Kernel Scheduler & Power** | BORE runtime/persist toggle, CPU scaling governors, EPP, Turbo Boost, PCIe ASPM | ✅ Active |
+| **Elrond AI (Vulkan `llama.cpp`)** | Hardware-tiered Vulkan GPU `llama-server` orchestration, local agents & APIs | ✅ Active |
+| **Kernel, BORE & DKMS** | BORE runtime/persist toggle, installed kernel cleanup, LSM/SquashFS & DKMS | ✅ Active |
+| **Gaming Optimizer** | SteamOS `vm.max_map_count`, split-lock, NMI watchdog, GameMode, 12GB shader cache | ✅ Active |
+| **Firmware & UEFI (`fwupd`)** | LVFS metadata refresh, capsule updates & Reboot to BIOS/UEFI Setup | ✅ Active |
+| **Desktop & Distro Tuning** | GNOME, KDE Plasma & Ubuntu/Ubuntu-like (`apt`, `snap`, `sysctl`, `apport`) | ✅ Active |
 | **Smart Boost (RAM & Cache trim)**| Standby cache trimming, debounced re-entrancy guard, automated threshold daemon | ✅ Active |
 | **Multi-Threaded Cache Cleaner** | Thumbnails, Browser, Stremio, Dev, Trash, Journal, Flatpak sandbox safe cache | ✅ Active |
 | **Process & Task Explorer** | Live accurate CPU% & RAM, filter, search, kill/terminate signals | ✅ Active |
 | **Startup Applications** | XDG desktop autostart entry management | ✅ Active |
 | **Systemd Services Manager** | Unit inspection, start/stop/restart, and live systemd service status | ✅ Active |
-| **Package Uninstaller** | APT, DNF, Pacman, Flatpak, Snap, and Pip package management | ✅ Active |
+| **Unified Package Uninstaller** | Native (`apt`/`dnf`/`pacman`), Flatpak, Snap, `pip`, `uv`, Conda, `npm`, Podman/Docker | ✅ Active |
 | **System Tray & Background Mode** | Pure Rust StatusNotifierItem (SNI) + DBusMenu with auto dark/light theme | ✅ Active |
 | **BTRFS Snapshots** | Automated snapshots, subvolume inspection & rollback management | ✅ Active |
-| **GRUB Bootloader** | Kernel parameters, boot timeouts & default entry selection | ✅ Active |
 
 ---
 
