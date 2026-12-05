@@ -91,6 +91,16 @@
   </branding>
   <content_rating type="oars-1.1" />
   <releases>
+    <release version="1.4.1" date="2026-12-05">
+      <description>
+        <p>Mithrandir v1.4.1 Elrond Vulkan AI, Desktop/Distro Tuning &amp; Unified Package Management:</p>
+        <ul>
+          <li>Elrond AI with Vulkan llama.cpp: Added Elrond AI branding/icons and hardware-tiered llama-server orchestration with Vulkan GPU detection and automatic CPU fallback.</li>
+          <li>Unified Dev &amp; Container Package Management: Added consistent listing and removal for Podman/Docker images, Conda environments, uv tools, pip, Snap, and global npm packages.</li>
+          <li>Desktop &amp; Distro Optimizations: Replaced GRUB and Plymouth management with dedicated GNOME, KDE Plasma, and Ubuntu/Ubuntu-like tuning controls.</li>
+        </ul>
+      </description>
+    </release>
     <release version="1.4.0" date="2026-11-22">
       <description>
         <p>Mithrandir v1.4.0 Plymouth Boot Splash, Coreboot &amp; GRUB Personalisation, and Battery Diagnostics Release:</p>

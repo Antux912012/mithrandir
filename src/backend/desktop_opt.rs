@@ -17,10 +17,10 @@ impl DesktopEnv {
             .or_else(|_| std::env::var("XDG_SESSION_DESKTOP"))
             .unwrap_or_default()
             .to_lowercase();
-        Self::from_str(&desktop)
+        Self::from_desktop_name(&desktop)
     }
 
-    pub fn from_str(val: &str) -> Self {
+    pub fn from_desktop_name(val: &str) -> Self {
         let lower = val.to_lowercase();
         if lower.contains("gnome") || lower.contains("ubuntu") || lower.contains("unity") {
             Self::Gnome
@@ -375,9 +375,9 @@ mod tests {
 
     #[test]
     fn detects_desktop_env_variants() {
-        assert_eq!(DesktopEnv::from_str("ubuntu:GNOME"), DesktopEnv::Gnome);
-        assert_eq!(DesktopEnv::from_str("KDE"), DesktopEnv::Kde);
-        assert_eq!(DesktopEnv::from_str("plasma"), DesktopEnv::Kde);
-        assert_eq!(DesktopEnv::from_str("XFCE"), DesktopEnv::Other);
+        assert_eq!(DesktopEnv::from_desktop_name("ubuntu:GNOME"), DesktopEnv::Gnome);
+        assert_eq!(DesktopEnv::from_desktop_name("KDE"), DesktopEnv::Kde);
+        assert_eq!(DesktopEnv::from_desktop_name("plasma"), DesktopEnv::Kde);
+        assert_eq!(DesktopEnv::from_desktop_name("XFCE"), DesktopEnv::Other);
     }
 }
