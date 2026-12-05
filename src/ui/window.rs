@@ -448,11 +448,33 @@ impl MithrandirWindow {
                     .application_name("Mithrandir")
                     .application_icon("io.github.antux912012.Mithrandir")
                     .developer_name("Antonio De Gaetano")
+                    .developers(vec!["Antonio De Gaetano <https://github.com/Antux912012>".to_string()])
+                    .copyright("© 2026 Antonio De Gaetano")
                     .version(env!("CARGO_PKG_VERSION"))
-                    .comments("Native Linux System Optimization, Cache Management, CachyOS Scheduler Controller & Hardware Power Manager in Rust (GTK4 & Libadwaita)")
-                    .website("https://github.com/Antux912012/mithrandir")
+                    .comments("Native GNU/Linux System Optimizer, Cache Cleaner, Elrond Vulkan AI Assistant, Desktop/Distro Tuner & Kernel/Power Manager in Rust (GTK4 & Libadwaita).")
+                    .website("https://antux912012.github.io")
+                    .issue_url("https://github.com/Antux912012/mithrandir/issues")
+                    .support_url("https://github.com/Antux912012/mithrandir/discussions")
                     .license_type(gtk4::License::Gpl30Only)
                     .build();
+                about.add_link("Personal Website & Portfolio", "https://antux912012.github.io");
+                about.add_link("Developer GitHub Profile (@Antux912012)", "https://github.com/Antux912012");
+                about.add_link("Mithrandir Repository on GitHub", "https://github.com/Antux912012/mithrandir");
+                about.add_link("Imladris Scientific Studio (Middle-Earth Suite)", "https://github.com/Antux912012/imladris");
+                about.add_link("Belfalas Presentation Studio (Middle-Earth Suite)", "https://github.com/Antux912012/Belfalas");
+                about.add_link("Imladris on Web (Middle-Earth Suite)", "https://github.com/Antux912012/imladris-on-web");
+                about.add_link("Debian CachyOS Kernel Updater", "https://github.com/Antux912012/debian-cachy-os-kernel-updater");
+                about.add_link("Flatpak Package (FlatPark)", "https://flatpark.org/apps/io.github.antux912012.Mithrandir/");
+                about.add_link("Snap Store (Snapcraft.io)", "https://snapcraft.io/mithrandir");
+                about.add_credit_section(
+                    Some("Middle-Earth Suite & Sister Projects"),
+                    &[
+                        "Imladris — Native GTK4 Scientific Studio for Quarto, R, Python & Jupyter",
+                        "Belfalas — Dedicated GTK4 Visual, Markdown & Beamer Presentation Studio",
+                        "Imladris on Web — Collaborative Browser Workbench",
+                        "Debian CachyOS Kernel Updater — Automated CachyOS Kernel Builder & Signer",
+                    ],
+                );
                 about.present(Some(&win));
             }
         });
