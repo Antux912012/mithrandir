@@ -512,7 +512,7 @@ impl BatteryInfo {
     /// Generates a full Markdown battery diagnostic report across all detected batteries.
     pub fn generate_markdown_report(batteries: &[BatteryInfo], device_model: &str) -> String {
         let mut out = String::new();
-        out.push_str(&format!("# Mithrandir Battery Diagnostic Report\n\n"));
+        out.push_str("# Mithrandir Battery Diagnostic Report\n\n");
         out.push_str(&format!("- **Device:** {}\n", device_model));
         out.push_str(&format!("- **Batteries Detected:** {}\n\n", batteries.len()));
 

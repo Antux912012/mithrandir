@@ -8,4 +8,8 @@ pkg-deb/usr/
 *.AppImage
 *.deb
 *.rpm
+*.snap
+prime/
+stage/
+parts/
 .env

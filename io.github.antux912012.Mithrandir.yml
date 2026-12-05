@@ -34,6 +34,7 @@ modules:
   - name: mithrandir
     buildsystem: simple
     build-commands:
+      - if [ ! -f target/release/mithrandir ]; then cargo build --release --features gui; fi
       - install -Dm755 target/release/mithrandir /app/bin/mithrandir
       - install -Dm644 data/io.github.antux912012.Mithrandir.desktop /app/share/applications/io.github.antux912012.Mithrandir.desktop
       - install -Dm644 data/io.github.antux912012.Mithrandir.metainfo.xml /app/share/metainfo/io.github.antux912012.Mithrandir.metainfo.xml

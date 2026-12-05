@@ -519,7 +519,7 @@ impl GrubManager {
             }
         }
 
-        themes.sort_by(|a, b| a.name.to_lowercase().cmp(&b.name.to_lowercase()));
+        themes.sort_by_key(|a| a.name.to_lowercase());
         themes
     }
 
@@ -549,7 +549,7 @@ impl GrubManager {
             }
         }
 
-        fonts.sort_by(|a, b| a.name.to_lowercase().cmp(&b.name.to_lowercase()));
+        fonts.sort_by_key(|a| a.name.to_lowercase());
         fonts
     }
 
@@ -672,7 +672,7 @@ impl GrubManager {
 
     /// Extracts the first quoted string ('...' or "...") from a grub.cfg header line.
     fn extract_quoted_title(line: &str) -> Option<String> {
-        let start = line.find(|c| c == '\'' || c == '"')?;
+        let start = line.find(['\'', '"'])?;
         let quote_char = line.as_bytes()[start] as char;
         let end = line[start + 1..].find(quote_char)?;
         let title = &line[start + 1..start + 1 + end];
@@ -886,6 +886,7 @@ impl GrubManager {
     }
 
     /// Pure strategy selector combining distro family with runtime bootloader capabilities.
+    #[allow(clippy::too_many_arguments)]
     pub fn select_strategy_for(
         family: DistroFamily,
         immutable: bool,
