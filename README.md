@@ -17,6 +17,10 @@
   <a href="https://github.com/Antux912012/mithrandir"><img src="https://img.shields.io/badge/Platform-GNU%2FLinux%20(x86__64%20%7C%20arm64)-orange.svg" alt="Platform" /></a>
 </p>
 
+<p align="center">
+  <a href="https://snapcraft.io/mithrandir"><img src="https://snapcraft.io/en/dark/install.svg" alt="Get it from the Snap Store" /></a>
+</p>
+
 ---
 
 > [!IMPORTANT]
