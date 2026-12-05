@@ -37,6 +37,7 @@ impl MithrandirWindow {
         let window = ApplicationWindow::builder()
             .application(app)
             .title("Mithrandir")
+            .icon_name("io.github.antux912012.Mithrandir")
             .default_width(980)
             .default_height(680)
             .build();

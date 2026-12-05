@@ -21,6 +21,9 @@
     <file alias="scalable/actions/view-list-symbolic.svg">icons/papirus/scalable/actions/view-list-symbolic.svg</file>
     <file alias="scalable/actions/view-refresh-symbolic.svg">icons/papirus/scalable/actions/view-refresh-symbolic.svg</file>
     <file alias="scalable/apps/ai-elrond-symbolic.svg">icons/papirus/scalable/apps/ai-elrond-symbolic.svg</file>
+    <file alias="scalable/apps/io.github.antux912012.Mithrandir.svg">icons/papirus/scalable/apps/io.github.antux912012.Mithrandir.svg</file>
+    <file alias="scalable/apps/io.github.antux912012.Mithrandir-symbolic.svg">icons/papirus/scalable/apps/io.github.antux912012.Mithrandir-symbolic.svg</file>
+    <file alias="scalable/apps/mithrandir-symbolic.svg">icons/papirus/scalable/apps/mithrandir-symbolic.svg</file>
     <file alias="scalable/apps/org.gnome.Settings-symbolic.svg">icons/papirus/scalable/apps/org.gnome.Settings-symbolic.svg</file>
     <file alias="scalable/apps/preferences-desktop-display-symbolic.svg">icons/papirus/scalable/apps/preferences-desktop-display-symbolic.svg</file>
     <file alias="scalable/apps/preferences-system-network-symbolic.svg">icons/papirus/scalable/apps/preferences-system-network-symbolic.svg</file>
@@ -55,6 +58,7 @@
     <file alias="scalable/status/battery-level-20-symbolic.svg">icons/papirus/scalable/status/battery-level-20-symbolic.svg</file>
     <file alias="scalable/status/dialog-information-symbolic.svg">icons/papirus/scalable/status/dialog-information-symbolic.svg</file>
     <file alias="scalable/status/dialog-warning-symbolic.svg">icons/papirus/scalable/status/dialog-warning-symbolic.svg</file>
+    <file alias="scalable/status/mithrandir-status-symbolic.svg">icons/papirus/scalable/status/mithrandir-status-symbolic.svg</file>
     <file alias="scalable/status/network-receive-symbolic.svg">icons/papirus/scalable/status/network-receive-symbolic.svg</file>
     <file alias="scalable/status/network-transmit-symbolic.svg">icons/papirus/scalable/status/network-transmit-symbolic.svg</file>
     <file alias="scalable/status/power-profile-balanced-symbolic.svg">icons/papirus/scalable/status/power-profile-balanced-symbolic.svg</file>
