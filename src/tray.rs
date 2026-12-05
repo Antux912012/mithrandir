@@ -119,7 +119,17 @@ impl Tray for MithrandirTray {
     }
 
     fn icon_name(&self) -> String {
-        "mithrandir-status-symbolic".to_string()
+        "io.github.antux912012.Mithrandir-symbolic".to_string()
+    }
+
+    fn icon_theme_path(&self) -> String {
+        if std::path::Path::new("/.flatpak-info").exists() {
+            "/app/share/icons".to_string()
+        } else if let Ok(snap) = std::env::var("SNAP") {
+            format!("{}/usr/share/icons", snap)
+        } else {
+            "/usr/share/icons".to_string()
+        }
     }
 
     fn icon_pixmap(&self) -> Vec<Icon> {
