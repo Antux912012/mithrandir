@@ -135,31 +135,62 @@ impl UninstallerPage {
                     let cache_inner = packages_cache.clone();
 
                     uninst_btn.connect_clicked(move |b| {
-                        b.set_sensitive(false);
-                        b.set_label("Removing...");
+                        let dialog = adw::AlertDialog::builder()
+                            .heading("Uninstall Package?")
+                            .body(&format!(
+                                "Remove '{}' ({}) from your system?",
+                                pkg_item.name, pkg_item.pkg_type
+                            ))
+                            .build();
+                        dialog.add_response("cancel", "Cancel");
+                        dialog.add_response("remove", "Uninstall");
+                        dialog.set_response_appearance("remove", adw::ResponseAppearance::Destructive);
+                        dialog.set_default_response(Some("cancel"));
+                        dialog.set_close_response("cancel");
+
                         let p_clone = pkg_item.clone();
                         let r_inner = row_inner.clone();
                         let l_inner = list_inner.clone();
                         let c_inner = cache_inner.clone();
                         let b_inner = b.clone();
-
-                        let (tx, rx) = async_channel::unbounded();
-                        std::thread::spawn(move || {
-                            let res = PackageManager::uninstall_package(&p_clone);
-                            let _ = tx.send_blocking((res, p_clone.name));
-                        });
-
-                        glib::MainContext::default().spawn_local(async move {
-                            if let Ok((res, removed_name)) = rx.recv().await {
-                                if res.is_ok() {
-                                    c_inner.borrow_mut().retain(|item| item.name != removed_name);
-                                    l_inner.remove(&r_inner);
-                                } else {
-                                    b_inner.set_sensitive(true);
-                                    b_inner.set_label("Uninstall");
-                                }
+                        dialog.connect_response(None, move |_, resp| {
+                            if resp != "remove" {
+                                return;
                             }
+                            b_inner.set_sensitive(false);
+                            b_inner.set_label("Removing...");
+                            let p_run = p_clone.clone();
+                            let r_run = r_inner.clone();
+                            let l_run = l_inner.clone();
+                            let c_run = c_inner.clone();
+                            let b_run = b_inner.clone();
+
+                            let (tx, rx) = async_channel::unbounded();
+                            std::thread::spawn(move || {
+                                let res = PackageManager::uninstall_package(&p_run);
+                                let _ = tx.send_blocking((res, p_run.name));
+                            });
+
+                            glib::MainContext::default().spawn_local(async move {
+                                if let Ok((res, removed_name)) = rx.recv().await {
+                                    match res {
+                                        Ok(_) => {
+                                            c_run.borrow_mut().retain(|item| item.name != removed_name);
+                                            l_run.remove(&r_run);
+                                        }
+                                        Err(e) => {
+                                            b_run.set_sensitive(true);
+                                            b_run.set_label("Uninstall");
+                                            crate::backend::indicator::NotificationManager::send_notification(
+                                                "Uninstall Failed",
+                                                &e,
+                                            );
+                                        }
+                                    }
+                                }
+                            });
                         });
+                        dialog.present(Some(b));
                     });
 
                     row.add_suffix(&uninst_btn);

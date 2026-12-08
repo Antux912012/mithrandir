@@ -107,7 +107,12 @@ impl BtrfsPage {
             content_clone.set_label("Creating Snapshot...");
             let (tx, rx) = async_channel::unbounded();
             std::thread::spawn(move || {
-                let res = BtrfsManager::create_snapshot("/");
+                let ts = std::time::SystemTime::now()
+                    .duration_since(std::time::UNIX_EPOCH)
+                    .map(|d| d.as_secs())
+                    .unwrap_or(0);
+                let name = format!("mithrandir-{}", ts);
+                let res = BtrfsManager::create_snapshot(&name);
                 let _ = tx.send_blocking(res);
             });
 

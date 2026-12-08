@@ -728,7 +728,7 @@ dependencies = [
 
 [[package]]
 name = "mithrandir"
-version = "1.4.0"
+version = "1.4.3"
 dependencies = [
  "async-channel",
  "gtk4",

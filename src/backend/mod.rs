@@ -16,6 +16,7 @@ pub mod firmware;
 pub mod gaming;
 pub mod settings;
 pub mod graphics;
+pub mod sandbox_perms;
 
 pub use monitor::{BatteryInfo, SystemMonitor};
 pub use cleaner::{CleanerEngine, CleanCategory};
@@ -35,3 +36,4 @@ pub use firmware::{FirmwareDevice, FirmwareManager, FirmwareUpdate};
 pub use gaming::{GamingOptimization, GamingOptimizer, GamingToolStatus};
 pub use settings::AppSettings;
 pub use graphics::{GraphicsManager, GraphicsCapabilities};
+pub use sandbox_perms::{FlatpakAppPerm, SandboxPermManager, SnapPlugPerm};

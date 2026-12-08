@@ -24,6 +24,7 @@ use crate::ui::hardware::HardwarePage;
 use crate::ui::kernel_power::KernelPowerPage;
 use crate::ui::preferences::PreferencesDialog;
 use crate::ui::processes::ProcessesPage;
+use crate::ui::sandbox_perms::SandboxPermsPage;
 use crate::ui::services::ServicesPage;
 use crate::ui::theme::ThemeManager;
 use crate::ui::uninstaller::UninstallerPage;
@@ -101,6 +102,7 @@ impl MithrandirWindow {
         let page_desktop_opt = DesktopOptPage::build(Some(toast_overlay.clone()));
         let page_gaming = GamingPage::build(Some(toast_overlay.clone()));
         let page_firmware = FirmwarePage::build(Some(toast_overlay.clone()));
+        let page_sandbox_perms = SandboxPermsPage::build(Some(toast_overlay.clone()));
 
         stack.add_titled(&page_dashboard, Some("dashboard"), "Overview");
         stack.add_titled(&page_cleaner, Some("cleaner"), "Smart Cleaner");
@@ -115,6 +117,7 @@ impl MithrandirWindow {
         stack.add_titled(&page_desktop_opt, Some("desktop_opt"), "Desktop & Distro");
         stack.add_titled(&page_gaming, Some("gaming"), "Gaming");
         stack.add_titled(&page_firmware, Some("firmware"), "Firmware & UEFI");
+        stack.add_titled(&page_sandbox_perms, Some("sandbox_perms"), "App Permissions");
 
         content_toolbar.set_content(Some(&stack));
         let content_nav_page = NavigationPage::builder()
@@ -234,8 +237,15 @@ impl MithrandirWindow {
             NavSpec {
                 id: "desktop_opt",
                 label: "Desktop & Distro",
-                subtitle: "GNOME, KDE Plasma & Ubuntu-family tuning",
+                subtitle: "GNOME, KDE Plasma & Ubuntu/Debian/Fedora/Arch safe tuning",
                 icon: "preferences-desktop-display-symbolic",
+                section: None,
+            },
+            NavSpec {
+                id: "sandbox_perms",
+                label: "App Permissions",
+                subtitle: "Flatpak (Flatseal) & Snap interface permissions",
+                icon: "security-high-symbolic",
                 section: None,
             },
             NavSpec {

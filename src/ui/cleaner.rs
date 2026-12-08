@@ -131,10 +131,7 @@ impl CleanerPage {
         let clean_btn_for_clean = clean_btn.clone();
         let rows_state_for_clean = rows_state.clone();
 
-        clean_btn.connect_clicked(move |_| {
-            clean_btn_for_clean.set_sensitive(false);
-            clean_btn_for_clean.set_label("Cleaning...");
-
+        clean_btn.connect_clicked(move |btn| {
             let selected_ids: Vec<String> = rows_state_for_clean
                 .borrow()
                 .iter()
@@ -142,50 +139,84 @@ impl CleanerPage {
                 .map(|r| r.cat_id.clone())
                 .collect();
 
-            let (tx, rx) = async_channel::unbounded::<(f64, Vec<String>, Vec<String>)>();
-            let c_btn = clean_btn_for_clean.clone();
-            let r_state = rows_state_for_clean.clone();
+            if selected_ids.is_empty() {
+                return;
+            }
 
-            glib::MainContext::default().spawn_local(async move {
-                if let Ok((freed, cleaned_ids, errors)) = rx.recv().await {
-                    c_btn.set_sensitive(false);
-                    c_btn.set_label("Clean Selected");
+            let dialog = adw::AlertDialog::builder()
+                .heading("Clean Selected Categories?")
+                .body(&format!(
+                    "This will permanently delete files in {} selected category(ies).",
+                    selected_ids.len()
+                ))
+                .build();
+            dialog.add_response("cancel", "Cancel");
+            dialog.add_response("clean", "Clean Now");
+            dialog.set_response_appearance("clean", adw::ResponseAppearance::Destructive);
+            dialog.set_default_response(Some("cancel"));
+            dialog.set_close_response("cancel");
 
-                    let rows = r_state.borrow();
-                    for r in rows.iter() {
-                        if cleaned_ids.contains(&r.cat_id) {
-                            r.size_label.set_label("Cleaned (0 MB)");
-                        } else if r.check.is_active() {
-                            r.size_label.set_label("Skipped / Failed");
+            let c_btn_outer = clean_btn_for_clean.clone();
+            let r_state_outer = rows_state_for_clean.clone();
+            dialog.connect_response(None, move |_, resp| {
+                if resp != "clean" {
+                    return;
+                }
+                c_btn_outer.set_sensitive(false);
+                c_btn_outer.set_label("Cleaning...");
+
+                let (tx, rx) = async_channel::unbounded::<(f64, Vec<String>, Vec<String>)>();
+                let c_btn = c_btn_outer.clone();
+                let r_state = r_state_outer.clone();
+
+                glib::MainContext::default().spawn_local(async move {
+                    if let Ok((freed, cleaned_ids, errors)) = rx.recv().await {
+                        c_btn.set_sensitive(false);
+                        c_btn.set_label("Clean Selected");
+
+                        let rows = r_state.borrow();
+                        for r in rows.iter() {
+                            if cleaned_ids.contains(&r.cat_id) {
+                                r.size_label.set_label("Cleaned (0 MiB)");
+                            } else if r.check.is_active() {
+                                r.size_label.set_label("Skipped / Failed");
+                            }
+                        }
+                        let summary = if errors.is_empty() {
+                            format!("Freed {:.1} MiB of system clutter.", freed)
+                        } else {
+                            format!(
+                                "Freed {:.1} MiB ({} failed: {}).",
+                                freed,
+                                errors.len(),
+                                errors.join("; ")
+                            )
+                        };
+                        crate::backend::indicator::NotificationManager::send_notification(
+                            "🧹 Clean Complete",
+                            &summary,
+                        );
+                    }
+                });
+
+                let ids_run = selected_ids.clone();
+                std::thread::spawn(move || {
+                    let mut freed_mb = 0.0;
+                    let mut cleaned_ids = Vec::new();
+                    let mut errors = Vec::new();
+                    for id in ids_run {
+                        match CleanerEngine::clean_category_checked(&id) {
+                            Ok(res) => {
+                                freed_mb += res.freed_mb;
+                                cleaned_ids.push(id);
+                            }
+                            Err(e) => errors.push(format!("{}: {}", id, e)),
                         }
                     }
-                    let summary = if errors.is_empty() {
-                        format!("Freed {:.1} MB of system clutter.", freed)
-                    } else {
-                        format!("Freed {:.1} MB ({} item(s) failed).", freed, errors.len())
-                    };
-                    crate::backend::indicator::NotificationManager::send_notification(
-                        "🧹 Clean Complete",
-                        &summary,
-                    );
-                }
+                    let _ = tx.send_blocking((freed_mb, cleaned_ids, errors));
+                });
             });
-
-            std::thread::spawn(move || {
-                let mut freed_mb = 0.0;
-                let mut cleaned_ids = Vec::new();
-                let mut errors = Vec::new();
-                for id in selected_ids {
-                    match CleanerEngine::clean_category_checked(&id) {
-                        Ok(res) => {
-                            freed_mb += res.freed_mb;
-                            cleaned_ids.push(id);
-                        }
-                        Err(e) => errors.push(e),
-                    }
-                }
-                let _ = tx.send_blocking((freed_mb, cleaned_ids, errors));
-            });
+            dialog.present(Some(btn));
         });
 
         let clamp = Clamp::builder()

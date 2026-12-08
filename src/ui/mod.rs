@@ -13,6 +13,7 @@ pub mod firmware;
 pub mod gaming;
 pub mod hardware;
 pub mod preferences;
+pub mod sandbox_perms;
 pub mod window;
 
 pub use window::MithrandirWindow;
@@ -31,3 +32,4 @@ pub use firmware::FirmwarePage;
 pub use gaming::GamingPage;
 pub use hardware::HardwarePage;
 pub use preferences::PreferencesDialog;
+pub use sandbox_perms::SandboxPermsPage;

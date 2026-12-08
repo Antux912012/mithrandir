@@ -52,16 +52,57 @@ impl CleanerEngine {
         true
     }
 
+    const USER_CACHE_EXCLUDES: &'static [&'static str] = &[
+        "thumbnails",
+        "mozilla",
+        "thunderbird",
+        "google-chrome",
+        "chromium",
+        "BraveSoftware",
+        "microsoft-edge",
+        "vivaldi",
+        "opera",
+        "librewolf",
+        "floorp",
+        "pip",
+        "uv",
+        "yarn",
+        "pnpm",
+        "go-build",
+        "huggingface",
+        "torch",
+        "flatpak",
+        "mesa_shader_cache",
+        "mesa_shader_cache_db",
+        "nvidia",
+        "radv_builtin_shaders",
+    ];
+
+    fn resolve_home() -> Option<PathBuf> {
+        std::env::var("HOME")
+            .ok()
+            .map(|s| s.trim().to_string())
+            .filter(|s| !s.is_empty() && s != "/")
+            .map(PathBuf::from)
+    }
+
+    fn is_symlink_root(path: &Path) -> bool {
+        fs::symlink_metadata(path)
+            .map(|m| m.file_type().is_symlink())
+            .unwrap_or(false)
+    }
+
     pub fn scan_path(path: &Path) -> (u64, usize) {
         Self::scan_path_excluding(path, &[])
     }
 
     pub fn scan_path_excluding(path: &Path, exclude_subdirs: &[&str]) -> (u64, usize) {
-        if !path.exists() {
+        if !path.exists() || Self::is_symlink_root(path) {
             return (0, 0);
         }
 
         WalkDir::new(path)
+            .follow_links(false)
             .into_iter()
             .filter_entry(|e| {
                 if e.depth() == 1 && e.file_type().is_dir() {
@@ -86,28 +127,38 @@ impl CleanerEngine {
         "/var/cache/pacman/pkg",
     ];
 
-    pub fn get_category_definitions() -> Vec<CleanCategory> {
-        let home = std::env::var("HOME").unwrap_or_else(|_| "/tmp".to_string());
-        let home_p = PathBuf::from(&home);
-
-        let pkg_cache_path = Self::PKG_CACHE_DIRS
+    fn existing_pkg_cache_dirs() -> Vec<PathBuf> {
+        Self::PKG_CACHE_DIRS
             .iter()
-            .map(Path::new)
-            .find(|p| p.exists())
-            .map(|p| p.to_path_buf())
+            .map(PathBuf::from)
+            .filter(|p| p.exists())
+            .collect()
+    }
+
+    pub fn get_category_definitions() -> Vec<CleanCategory> {
+        let Some(home_p) = Self::resolve_home() else {
+            return Vec::new();
+        };
+
+        let pkg_cache_path = Self::existing_pkg_cache_dirs()
+            .into_iter()
+            .next()
             .unwrap_or_else(|| PathBuf::from("/var/cache"));
 
         let cats = [
             ("thumbnails", "Thumbnail Cache", "Cached image and video thumbnails", home_p.join(".cache/thumbnails")),
-            ("user_cache", "User Application Cache", "Application cache files in ~/.cache (excluding browsers, dev, thumbnails)", home_p.join(".cache")),
-            ("browser_cache", "Web Browser Caches", "Firefox, Chrome, Chromium, Brave, and Edge caches", home_p.join(".cache/mozilla")),
+            ("user_cache", "User Application Cache", "Application caches in ~/.cache (preserves GPU shader caches, browsers, dev & Flatpak)", home_p.join(".cache")),
+            ("browser_cache", "Web Browser & Mail Caches", "Firefox, Thunderbird, Chrome, Chromium, Brave, Edge, Vivaldi, Opera, LibreWolf caches", home_p.join(".cache/mozilla")),
+            ("app_caches", "Desktop & Electron App Caches", "VS Code, Discord, Slack, Spotify, and Steam caches", home_p.join(".config/Code/CachedData")),
             ("stremio_cache", "Stremio Streaming Cache", "Torrent parts and media stream cache", home_p.join(".config/stremio/stremio-cache")),
-            ("dev_cache", "Developer & Package Caches", "Pip, Cargo, and npm package cache directories", home_p.join(".cache/pip")),
+            ("dev_cache", "Developer & AI Model Caches", "Pip, uv, npm, Yarn, pnpm, Cargo, Go, HuggingFace, and PyTorch caches", home_p.join(".cache/pip")),
             ("flatpak_cache", "Flatpak Applications Cache", "Safe application caches in ~/.var/app/*/cache (preserves configs, profiles & running apps)", home_p.join(".var/app")),
             ("snap_cache", "Snap Package Cache", "Snap cache data in ~/snap", home_p.join("snap")),
-            ("trash", "Trash Bin", "Deleted files in user Trash", home_p.join(".local/share/Trash")),
-            ("tmp", "Temporary Files", "Volatile user files in /tmp", PathBuf::from("/tmp")),
-            ("package_cache", "Package Manager Cache", "Cached APT, DNF, or Pacman package archives", pkg_cache_path),
+            ("trash", "Trash Bin", "Deleted files and directories in user Trash", home_p.join(".local/share/Trash")),
+            ("tmp", "Temporary Files", "Volatile user-owned files in /tmp", PathBuf::from("/tmp")),
+            ("system_logs", "Systemd Journal Logs", "Old systemd journal logs (vacuumed to 7 days)", PathBuf::from("/var/log/journal")),
+            ("coredumps", "Systemd Core Dumps", "Crash dump archives in /var/lib/systemd/coredump", PathBuf::from("/var/lib/systemd/coredump")),
+            ("package_cache", "Package Manager Cache", "Cached APT, DNF, or Pacman package archives (keeps recent rollbacks)", pkg_cache_path),
         ];
 
         cats.into_iter()
@@ -123,21 +174,47 @@ impl CleanerEngine {
             .collect()
     }
 
-    fn browser_cache_dirs(home: &Path) -> [PathBuf; 5] {
-        [
+    fn browser_cache_dirs(home: &Path) -> Vec<PathBuf> {
+        vec![
             home.join(".cache/mozilla"),
+            home.join(".cache/thunderbird"),
             home.join(".cache/google-chrome"),
             home.join(".cache/chromium"),
             home.join(".cache/BraveSoftware"),
             home.join(".cache/microsoft-edge"),
+            home.join(".cache/vivaldi"),
+            home.join(".cache/opera"),
+            home.join(".cache/librewolf"),
+            home.join(".cache/floorp"),
         ]
     }
 
-    fn dev_cache_dirs(home: &Path) -> [PathBuf; 3] {
-        [
+    fn app_cache_dirs(home: &Path) -> Vec<PathBuf> {
+        vec![
+            home.join(".config/Code/CachedData"),
+            home.join(".config/Code/GPUCache"),
+            home.join(".config/Code/Cache"),
+            home.join(".config/discord/Cache"),
+            home.join(".config/discord/Code Cache"),
+            home.join(".config/Slack/Cache"),
+            home.join(".cache/spotify"),
+            home.join(".local/share/Steam/appcache"),
+            home.join(".local/share/Steam/config/htmlcache"),
+        ]
+    }
+
+    fn dev_cache_dirs(home: &Path) -> Vec<PathBuf> {
+        vec![
             home.join(".cache/pip"),
+            home.join(".cache/uv"),
+            home.join(".cache/yarn"),
+            home.join(".cache/pnpm"),
+            home.join(".cache/go-build"),
+            home.join(".cache/huggingface/hub"),
+            home.join(".cache/torch"),
             home.join(".npm/_cacache"),
             home.join(".cargo/registry/cache"),
+            home.join(".rustup/downloads"),
         ]
     }
 
@@ -188,19 +265,18 @@ impl CleanerEngine {
     }
 
     pub fn get_categories() -> Vec<CleanCategory> {
-        let home = std::env::var("HOME").unwrap_or_else(|_| "/tmp".to_string());
-        let home_ref = PathBuf::from(&home);
+        let Some(home_ref) = Self::resolve_home() else {
+            return Vec::new();
+        };
 
         Self::get_category_definitions()
             .into_par_iter()
             .map(|mut cat| {
                 let (size_bytes, file_count) = match cat.id.as_str() {
                     "tmp" => Self::scan_user_tmp(),
-                    "user_cache" => {
-                        let exclusions = ["thumbnails", "mozilla", "google-chrome", "chromium", "BraveSoftware", "microsoft-edge", "pip"];
-                        Self::scan_path_excluding(&cat.path, &exclusions)
-                    }
+                    "user_cache" => Self::scan_path_excluding(&cat.path, Self::USER_CACHE_EXCLUDES),
                     "browser_cache" => Self::sum_dirs(&Self::browser_cache_dirs(&home_ref)),
+                    "app_caches" => Self::sum_dirs(&Self::app_cache_dirs(&home_ref)),
                     "stremio_cache" => Self::sum_dirs(&Self::stremio_cache_dirs(&home_ref)),
                     "dev_cache" => Self::sum_dirs(&Self::dev_cache_dirs(&home_ref)),
                     "flatpak_cache" => {
@@ -209,14 +285,7 @@ impl CleanerEngine {
                         (app_b + sys_b, app_c + sys_c)
                     }
                     "snap_cache" => Self::sum_dirs(&Self::snap_cache_dirs(&cat.path)),
-                    "package_cache" => {
-                        let pkg_dirs: Vec<PathBuf> = Self::PKG_CACHE_DIRS
-                            .iter()
-                            .map(PathBuf::from)
-                            .filter(|p| p.exists())
-                            .collect();
-                        Self::sum_dirs(&pkg_dirs)
-                    }
+                    "package_cache" => Self::sum_dirs(&Self::existing_pkg_cache_dirs()),
                     _ => Self::scan_path(&cat.path),
                 };
 
@@ -235,6 +304,7 @@ impl CleanerEngine {
         if entry.depth() == 1
             && (fname.starts_with(".X")
                 || fname == ".ICE-unix"
+                || fname == "stremio-cache"
                 || fname.starts_with("ssh-")
                 || fname.starts_with("tmux-")
                 || fname.starts_with("wayland-")
@@ -285,11 +355,12 @@ impl CleanerEngine {
     }
 
     pub fn clean_path_excluding(path: &Path, exclude_subdirs: &[&str]) -> (u64, usize) {
-        if !Self::is_path_safe(path) || !path.exists() {
+        if !Self::is_path_safe(path) || !path.exists() || Self::is_symlink_root(path) {
             return (0, 0);
         }
 
-        WalkDir::new(path)
+        let res = WalkDir::new(path)
+            .follow_links(false)
             .min_depth(1)
             .into_iter()
             .filter_entry(|e| {
@@ -302,7 +373,7 @@ impl CleanerEngine {
             })
             .par_bridge()
             .filter_map(|e| e.ok())
-            .filter(|e| e.file_type().is_file())
+            .filter(|e| e.file_type().is_file() || e.file_type().is_symlink())
             .map(|e| {
                 let len = e.path().symlink_metadata().map(|m| m.len()).unwrap_or(0);
                 if fs::remove_file(e.path()).is_ok() {
@@ -311,7 +382,30 @@ impl CleanerEngine {
                     (0, 0)
                 }
             })
-            .reduce(|| (0, 0), |(s1, c1), (s2, c2)| (s1 + s2, c1 + c2))
+            .reduce(|| (0, 0), |(s1, c1), (s2, c2)| (s1 + s2, c1 + c2));
+
+        // Prune empty subdirectories bottom-up (preserving excluded roots and top-level Trash/files & Trash/info)
+        for e in WalkDir::new(path)
+            .follow_links(false)
+            .contents_first(true)
+            .min_depth(1)
+            .into_iter()
+            .flatten()
+        {
+            if e.file_type().is_dir() {
+                let fname = e.file_name().to_string_lossy();
+                if e.depth() == 1
+                    && (exclude_subdirs.contains(&fname.as_ref())
+                        || fname == "files"
+                        || fname == "info")
+                {
+                    continue;
+                }
+                let _ = fs::remove_dir(e.path());
+            }
+        }
+
+        res
     }
 
     pub fn clean_user_tmp() -> (u64, usize) {
@@ -355,16 +449,15 @@ impl CleanerEngine {
     }
 
     pub fn clean_category_checked(cat_id: &str) -> Result<CleanResult, String> {
-        let home = std::env::var("HOME").unwrap_or_else(|_| "/tmp".to_string());
-        let home_p = PathBuf::from(&home);
+        let Some(home_p) = Self::resolve_home() else {
+            return Err("HOME environment variable is not set".to_string());
+        };
 
         let (bytes, count) = match cat_id {
             "thumbnails" => Self::clean_path(&home_p.join(".cache/thumbnails")),
-            "user_cache" => {
-                let exclusions = ["thumbnails", "mozilla", "google-chrome", "chromium", "BraveSoftware", "microsoft-edge", "pip"];
-                Self::clean_path_excluding(&home_p.join(".cache"), &exclusions)
-            }
+            "user_cache" => Self::clean_path_excluding(&home_p.join(".cache"), Self::USER_CACHE_EXCLUDES),
             "browser_cache" => Self::clean_dirs(&Self::browser_cache_dirs(&home_p)),
+            "app_caches" => Self::clean_dirs(&Self::app_cache_dirs(&home_p)),
             "stremio_cache" => Self::clean_dirs(&Self::stremio_cache_dirs(&home_p)),
             "dev_cache" => Self::clean_dirs(&Self::dev_cache_dirs(&home_p)),
             "flatpak_cache" => {
@@ -375,22 +468,43 @@ impl CleanerEngine {
             "snap_cache" => Self::clean_dirs(&Self::snap_cache_dirs(&home_p.join("snap"))),
             "trash" => Self::clean_path(&home_p.join(".local/share/Trash")),
             "tmp" => Self::clean_user_tmp(),
+            "system_logs" => {
+                let log_dir = PathBuf::from("/var/log/journal");
+                let (before_b, before_c) = Self::scan_path(&log_dir);
+                let (code, _, stderr) = HostBridge::run_privileged(&["journalctl", "--vacuum-time=7d"])?;
+                if code != 0 {
+                    return Err(format!("Journal cleanup failed (code {}): {}", code, stderr.trim()));
+                }
+                let (after_b, after_c) = Self::scan_path(&log_dir);
+                (before_b.saturating_sub(after_b), before_c.saturating_sub(after_c))
+            }
+            "coredumps" => {
+                let dump_dir = PathBuf::from("/var/lib/systemd/coredump");
+                let (before_b, before_c) = Self::scan_path(&dump_dir);
+                let (code, _, stderr) = HostBridge::run_privileged(&[
+                    "find",
+                    "/var/lib/systemd/coredump",
+                    "-mindepth",
+                    "1",
+                    "-delete",
+                ])?;
+                if code != 0 {
+                    return Err(format!("Coredump cleanup failed (code {}): {}", code, stderr.trim()));
+                }
+                let (after_b, after_c) = Self::scan_path(&dump_dir);
+                (before_b.saturating_sub(after_b), before_c.saturating_sub(after_c))
+            }
             "package_cache" => {
-                let pkg_dirs: Vec<PathBuf> = Self::PKG_CACHE_DIRS
-                    .iter()
-                    .map(PathBuf::from)
-                    .filter(|p| p.exists())
-                    .collect();
+                let pkg_dirs = Self::existing_pkg_cache_dirs();
                 let (before_b, before_c) = Self::sum_dirs(&pkg_dirs);
                 let (code, _, stderr) = HostBridge::run_privileged(&[
                     "sh",
                     "-c",
-                    "apt-get clean 2>/dev/null || dnf clean all 2>/dev/null || pacman -Scc --noconfirm 2>/dev/null",
+                    "if command -v apt-get >/dev/null; then apt-get clean; elif command -v dnf >/dev/null; then dnf clean all; elif command -v paccache >/dev/null; then paccache -rk2; elif command -v pacman >/dev/null; then pacman -Sc --noconfirm; else exit 1; fi",
                 ])?;
                 if code != 0 {
                     return Err(format!("Package cache cleanup cancelled or failed (code {}): {}", code, stderr.trim()));
                 }
-                let _ = HostBridge::run_privileged(&["journalctl", "--vacuum-time=7d"]);
                 let (after_b, after_c) = Self::sum_dirs(&pkg_dirs);
                 (before_b.saturating_sub(after_b), before_c.saturating_sub(after_c))
             }

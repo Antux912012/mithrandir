@@ -87,21 +87,15 @@ impl DesktopOptimizer {
     }
 
     fn find_kwriteconfig() -> Option<&'static str> {
-        for cmd in ["kwriteconfig6", "kwriteconfig5"] {
-            if let Ok((0, _, _)) = HostBridge::run_command("which", &[cmd]) {
-                return Some(cmd);
-            }
-        }
-        None
+        ["kwriteconfig6", "kwriteconfig5"]
+            .into_iter()
+            .find(|cmd| HostBridge::which(cmd).is_some())
     }
 
     fn find_kreadconfig() -> Option<&'static str> {
-        for cmd in ["kreadconfig6", "kreadconfig5"] {
-            if let Ok((0, _, _)) = HostBridge::run_command("which", &[cmd]) {
-                return Some(cmd);
-            }
-        }
-        None
+        ["kreadconfig6", "kreadconfig5"]
+            .into_iter()
+            .find(|cmd| HostBridge::which(cmd).is_some())
     }
 
     fn find_balooctl() -> Option<&'static str> {
@@ -167,6 +161,26 @@ impl DesktopOptimizer {
             .ok()
             .is_some_and(|(c, out, _)| c == 0 && out.trim() == "2");
         let ubuntu_sysctl = Path::new("/etc/sysctl.d/99-mithrandir-ubuntu.conf").is_file();
+
+        let distro = crate::backend::distro::DistroDetector::detect();
+        let is_fedora = distro.family == crate::backend::distro::DistroFamily::Fedora;
+        let is_arch = distro.family == crate::backend::distro::DistroFamily::Arch;
+        let fstrim_on = HostBridge::run_command("systemctl", &["is-enabled", "fstrim.timer"])
+            .ok()
+            .is_some_and(|(c, out, _)| c == 0 && out.trim() == "enabled");
+        let journal_cap_on = Path::new("/etc/systemd/journald.conf.d/99-mithrandir.conf").is_file();
+        let inotify_on = Path::new("/etc/sysctl.d/99-mithrandir-inotify.conf").is_file();
+        let bbr_on = Path::new("/etc/sysctl.d/99-mithrandir-bbr.conf").is_file();
+        let dnf_parallel_on = is_fedora
+            && std::fs::read_to_string("/etc/dnf/dnf.conf")
+                .is_ok_and(|c| c.contains("max_parallel_downloads"));
+        let pacman_parallel_on = is_arch
+            && std::fs::read_to_string("/etc/pacman.conf")
+                .is_ok_and(|c| c.lines().any(|l| l.trim_start().starts_with("ParallelDownloads")));
+        let paccache_timer_on = is_arch
+            && HostBridge::run_command("systemctl", &["is-enabled", "paccache.timer"])
+                .ok()
+                .is_some_and(|(c, out, _)| c == 0 && out.trim() == "enabled");
 
         vec![
             OptimizationItem {
@@ -265,6 +279,62 @@ impl DesktopOptimizer {
                 is_applied: ubuntu_sysctl,
                 applicable: is_ubuntu,
             },
+            OptimizationItem {
+                id: "distro_fstrim".to_string(),
+                category: "distro_safe".to_string(),
+                title: "Weekly SSD TRIM Timer (fstrim.timer)".to_string(),
+                subtitle: "All Distros: Keeps NVMe/SATA SSD write speeds healthy via weekly TRIM".to_string(),
+                is_applied: fstrim_on,
+                applicable: true,
+            },
+            OptimizationItem {
+                id: "distro_journal_cap".to_string(),
+                category: "distro_safe".to_string(),
+                title: "Cap Systemd Journal Size (100 MiB)".to_string(),
+                subtitle: "All Distros: Prevents /var/log/journal from growing unbounded".to_string(),
+                is_applied: journal_cap_on,
+                applicable: true,
+            },
+            OptimizationItem {
+                id: "distro_inotify".to_string(),
+                category: "distro_safe".to_string(),
+                title: "Raise File Watcher Limit (inotify = 524288)".to_string(),
+                subtitle: "All Distros: Prevents ENOSPC errors in IDEs, Rust/Cargo, and bundlers".to_string(),
+                is_applied: inotify_on,
+                applicable: true,
+            },
+            OptimizationItem {
+                id: "distro_bbr".to_string(),
+                category: "distro_safe".to_string(),
+                title: "Enable TCP BBR + FQ Congestion Control".to_string(),
+                subtitle: "All Distros: Lower network latency & faster throughput via /etc/sysctl.d".to_string(),
+                is_applied: bbr_on,
+                applicable: true,
+            },
+            OptimizationItem {
+                id: "fedora_dnf_parallel".to_string(),
+                category: "distro_safe".to_string(),
+                title: "Fedora DNF Parallel Downloads (10) & Fastest Mirror".to_string(),
+                subtitle: "Fedora: Appends max_parallel_downloads=10 and fastestmirror=True to /etc/dnf/dnf.conf".to_string(),
+                is_applied: dnf_parallel_on,
+                applicable: is_fedora,
+            },
+            OptimizationItem {
+                id: "arch_pacman_parallel".to_string(),
+                category: "distro_safe".to_string(),
+                title: "Arch Pacman Parallel Downloads (10)".to_string(),
+                subtitle: "Arch Linux: Enables ParallelDownloads = 10 in /etc/pacman.conf".to_string(),
+                is_applied: pacman_parallel_on,
+                applicable: is_arch,
+            },
+            OptimizationItem {
+                id: "arch_paccache_timer".to_string(),
+                category: "distro_safe".to_string(),
+                title: "Arch Weekly Pacman Cache Prune (paccache.timer)".to_string(),
+                subtitle: "Arch Linux: Safely trims old package versions while preserving rollback cache".to_string(),
+                is_applied: paccache_timer_on,
+                applicable: is_arch,
+            },
         ]
     }
 
@@ -362,6 +432,89 @@ impl DesktopOptimizer {
                     Ok(if enable { "Desktop sysctl tuning applied" } else { "Desktop sysctl tuning removed" }.to_string())
                 } else {
                     Err(format!("sysctl tuning failed: {}", err.trim()))
+                }
+            }
+            "distro_fstrim" => {
+                let action = if enable { "enable" } else { "disable" };
+                let (code, _, err) = HostBridge::run_privileged(&["systemctl", action, "--now", "fstrim.timer"])?;
+                if code == 0 {
+                    Ok(if enable { "fstrim.timer enabled" } else { "fstrim.timer disabled" }.to_string())
+                } else {
+                    Err(format!("fstrim.timer toggle failed: {}", err.trim()))
+                }
+            }
+            "distro_journal_cap" => {
+                let cmd = if enable {
+                    "mkdir -p /etc/systemd/journald.conf.d && printf '[Journal]\\nSystemMaxUse=100M\\n' > /etc/systemd/journald.conf.d/99-mithrandir.conf && systemctl restart systemd-journald"
+                } else {
+                    "rm -f /etc/systemd/journald.conf.d/99-mithrandir.conf && systemctl restart systemd-journald"
+                };
+                let (code, _, err) = HostBridge::run_privileged(&["sh", "-c", cmd])?;
+                if code == 0 {
+                    Ok(if enable { "Journal capped to 100 MiB" } else { "Journal cap removed" }.to_string())
+                } else {
+                    Err(format!("Journald config failed: {}", err.trim()))
+                }
+            }
+            "distro_inotify" => {
+                let cmd = if enable {
+                    "printf 'fs.inotify.max_user_watches=524288\\n' > /etc/sysctl.d/99-mithrandir-inotify.conf && sysctl --system >/dev/null"
+                } else {
+                    "rm -f /etc/sysctl.d/99-mithrandir-inotify.conf && sysctl --system >/dev/null"
+                };
+                let (code, _, err) = HostBridge::run_privileged(&["sh", "-c", cmd])?;
+                if code == 0 {
+                    Ok(if enable { "inotify watches raised to 524288" } else { "inotify sysctl removed" }.to_string())
+                } else {
+                    Err(format!("inotify sysctl failed: {}", err.trim()))
+                }
+            }
+            "distro_bbr" => {
+                let cmd = if enable {
+                    "printf 'net.core.default_qdisc=fq\\nnet.ipv4.tcp_congestion_control=bbr\\n' > /etc/sysctl.d/99-mithrandir-bbr.conf && sysctl --system >/dev/null"
+                } else {
+                    "rm -f /etc/sysctl.d/99-mithrandir-bbr.conf && sysctl --system >/dev/null"
+                };
+                let (code, _, err) = HostBridge::run_privileged(&["sh", "-c", cmd])?;
+                if code == 0 {
+                    Ok(if enable { "TCP BBR + FQ enabled" } else { "TCP BBR config removed" }.to_string())
+                } else {
+                    Err(format!("TCP BBR sysctl failed: {}", err.trim()))
+                }
+            }
+            "fedora_dnf_parallel" => {
+                let cmd = if enable {
+                    "grep -q '^max_parallel_downloads=' /etc/dnf/dnf.conf || printf '\\nmax_parallel_downloads=10\\nfastestmirror=True\\n' >> /etc/dnf/dnf.conf"
+                } else {
+                    "sed -i '/^max_parallel_downloads=10$/d;/^fastestmirror=True$/d' /etc/dnf/dnf.conf"
+                };
+                let (code, _, err) = HostBridge::run_privileged(&["sh", "-c", cmd])?;
+                if code == 0 {
+                    Ok(if enable { "DNF parallel downloads enabled" } else { "DNF parallel config removed" }.to_string())
+                } else {
+                    Err(format!("DNF config failed: {}", err.trim()))
+                }
+            }
+            "arch_pacman_parallel" => {
+                let cmd = if enable {
+                    "sed -i 's/^#\\s*ParallelDownloads.*/ParallelDownloads = 10/' /etc/pacman.conf"
+                } else {
+                    "sed -i 's/^ParallelDownloads.*/#ParallelDownloads = 5/' /etc/pacman.conf"
+                };
+                let (code, _, err) = HostBridge::run_privileged(&["sh", "-c", cmd])?;
+                if code == 0 {
+                    Ok(if enable { "Pacman ParallelDownloads = 10 enabled" } else { "Pacman ParallelDownloads commented" }.to_string())
+                } else {
+                    Err(format!("pacman.conf update failed: {}", err.trim()))
+                }
+            }
+            "arch_paccache_timer" => {
+                let action = if enable { "enable" } else { "disable" };
+                let (code, _, err) = HostBridge::run_privileged(&["systemctl", action, "--now", "paccache.timer"])?;
+                if code == 0 {
+                    Ok(if enable { "paccache.timer enabled" } else { "paccache.timer disabled" }.to_string())
+                } else {
+                    Err(format!("paccache.timer toggle failed: {}", err.trim()))
                 }
             }
             _ => Err("Unknown optimization ID".to_string()),

@@ -37,5 +37,6 @@ pub use backend::{
     DesktopOptimizer, DiagnosticsCollector, DistroDetector, DistroFamily, FirmwareDevice,
     FirmwareManager, FirmwareUpdate, GamingOptimization, GamingOptimizer, GamingToolStatus,
     GraphicsCapabilities, GraphicsManager, HostBridge, NotificationManager, OptimizationItem,
-    PackageManager, ProcessManager, ServiceManager, SmartBoostEngine, SystemMonitor,
+    PackageManager, ProcessManager, SandboxPermManager, ServiceManager, SmartBoostEngine,
+    SnapPlugPerm, SystemMonitor, FlatpakAppPerm,
 };

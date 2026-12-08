@@ -152,6 +152,14 @@ fn is_permission_error(e: &str) -> bool {
     el.contains("permission denied") || el.contains("os error 13") || el.contains("operation not permitted")
 }
 
+fn is_valid_sysfs_token(s: &str) -> bool {
+    let t = s.trim();
+    !t.is_empty()
+        && t.len() <= 64
+        && t.bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-')
+}
+
 /// Executes the privileged kernel & power state changes via `HostBridge::run_privileged` (compatible with both host and Flatpak sandbox).
 pub fn run_privileged_helper(
     bore: Option<bool>,
@@ -161,12 +169,70 @@ pub fn run_privileged_helper(
     aspm: Option<&str>,
     persist: bool,
 ) -> Result<(), String> {
-    let mut cmds = Vec::new();
+    if let Some(g) = governor {
+        if !is_valid_sysfs_token(g) {
+            return Err(format!("Invalid CPU governor token: {}", g));
+        }
+    }
+    if let Some(ep) = epp {
+        if !is_valid_sysfs_token(ep) {
+            return Err(format!("Invalid EPP token: {}", ep));
+        }
+    }
+    if let Some(asp) = aspm {
+        if !is_valid_sysfs_token(asp) {
+            return Err(format!("Invalid ASPM policy token: {}", asp));
+        }
+    }
 
+    if bore.is_none() && governor.is_none() && epp.is_none() && boost.is_none() && aspm.is_none() {
+        return Ok(());
+    }
+
+    if !crate::backend::host_bridge::HostBridge::is_flatpak()
+        && !crate::backend::host_bridge::HostBridge::is_snap()
+    {
+        if let Ok(exe) = std::env::current_exe() {
+            let exe_str = exe.to_string_lossy().to_string();
+            let mut args: Vec<String> = vec![exe_str, "--apply-kernel-state".to_string()];
+            if let Some(b) = bore {
+                args.push("--bore".to_string());
+                args.push(if b { "1" } else { "0" }.to_string());
+            }
+            if let Some(g) = governor {
+                args.push("--governor".to_string());
+                args.push(g.trim().to_string());
+            }
+            if let Some(ep) = epp {
+                args.push("--epp".to_string());
+                args.push(ep.trim().to_string());
+            }
+            if let Some(bt) = boost {
+                args.push("--boost".to_string());
+                args.push(if bt { "1" } else { "0" }.to_string());
+            }
+            if let Some(asp) = aspm {
+                args.push("--aspm".to_string());
+                args.push(asp.trim().to_string());
+            }
+            if persist {
+                args.push("--persist".to_string());
+            }
+            let arg_refs: Vec<&str> = args.iter().map(|s| s.as_str()).collect();
+            let (code, _, stderr) = crate::backend::host_bridge::HostBridge::run_privileged(&arg_refs)?;
+            return if code == 0 {
+                Ok(())
+            } else {
+                Err(format!("Privileged helper failed: {}", stderr.trim()))
+            };
+        }
+    }
+
+    let mut cmds = Vec::new();
     if let Some(b) = bore {
         let val = if b { "1" } else { "0" };
         cmds.push(format!(
-            "[ -e /proc/sys/kernel/sched_bore ] && echo {} > /proc/sys/kernel/sched_bore || true",
+            "if [ -e /proc/sys/kernel/sched_bore ]; then echo {} > /proc/sys/kernel/sched_bore; fi",
             val
         ));
         if persist {
@@ -179,14 +245,14 @@ pub fn run_privileged_helper(
 
     if let Some(g) = governor {
         cmds.push(format!(
-            "for f in /sys/devices/system/cpu/cpu[0-9]*/cpufreq/scaling_governor; do [ -e \"$f\" ] && echo '{}' > \"$f\" 2>/dev/null || true; done",
+            "for f in /sys/devices/system/cpu/cpu[0-9]*/cpufreq/scaling_governor; do [ -e \"$f\" ] && echo '{}' > \"$f\"; done",
             g.trim()
         ));
     }
 
     if let Some(ep) = epp {
         cmds.push(format!(
-            "for f in /sys/devices/system/cpu/cpu[0-9]*/cpufreq/energy_performance_preference; do [ -e \"$f\" ] && echo '{}' > \"$f\" 2>/dev/null || true; done",
+            "for f in /sys/devices/system/cpu/cpu[0-9]*/cpufreq/energy_performance_preference; do [ -e \"$f\" ] && echo '{}' > \"$f\"; done",
             ep.trim()
         ));
     }
@@ -195,23 +261,19 @@ pub fn run_privileged_helper(
         let intel_val = if bt { "0" } else { "1" };
         let amd_val = if bt { "1" } else { "0" };
         cmds.push(format!(
-            "[ -e /sys/devices/system/cpu/intel_pstate/no_turbo ] && echo {} > /sys/devices/system/cpu/intel_pstate/no_turbo 2>/dev/null || true; [ -e /sys/devices/system/cpu/cpufreq/boost ] && echo {} > /sys/devices/system/cpu/cpufreq/boost 2>/dev/null || true",
+            "([ -e /sys/devices/system/cpu/intel_pstate/no_turbo ] && echo {} > /sys/devices/system/cpu/intel_pstate/no_turbo) || ([ -e /sys/devices/system/cpu/cpufreq/boost ] && echo {} > /sys/devices/system/cpu/cpufreq/boost) || true",
             intel_val, amd_val
         ));
     }
 
     if let Some(asp) = aspm {
         cmds.push(format!(
-            "[ -e /sys/module/pcie_aspm/parameters/policy ] && echo '{}' > /sys/module/pcie_aspm/parameters/policy 2>/dev/null || true",
+            "if [ -e /sys/module/pcie_aspm/parameters/policy ]; then echo '{}' > /sys/module/pcie_aspm/parameters/policy; fi",
             asp.trim()
         ));
     }
 
-    if cmds.is_empty() {
-        return Ok(());
-    }
-
-    let script = cmds.join("; ");
+    let script = cmds.join(" && ");
     let (code, _, stderr) = crate::backend::host_bridge::HostBridge::run_privileged(&["sh", "-c", &script])?;
     if code == 0 {
         Ok(())
@@ -267,6 +329,53 @@ pub fn apply_kernel_state_privileged(
     if let Some(asp) = aspm {
         if let Err(e) = profiles::set_aspm_policy(asp) {
             errors.push(e);
+        }
+    }
+
+    if persist {
+        let mut tmpfiles = String::from("# Generated by Mithrandir Kernel & Power Manager\n");
+        if let Some(gov) = governor {
+            if is_valid_sysfs_token(gov) {
+                tmpfiles.push_str(&format!(
+                    "w /sys/devices/system/cpu/cpu*/cpufreq/scaling_governor - - - - {}\n",
+                    gov.trim()
+                ));
+            }
+        }
+        if let Some(ep) = epp {
+            if is_valid_sysfs_token(ep) {
+                tmpfiles.push_str(&format!(
+                    "w /sys/devices/system/cpu/cpu*/cpufreq/energy_performance_preference - - - - {}\n",
+                    ep.trim()
+                ));
+            }
+        }
+        if let Some(asp) = aspm {
+            if is_valid_sysfs_token(asp) {
+                tmpfiles.push_str(&format!(
+                    "w /sys/module/pcie_aspm/parameters/policy - - - - {}\n",
+                    asp.trim()
+                ));
+            }
+        }
+        if let Some(bt) = boost {
+            if std::path::Path::new("/sys/devices/system/cpu/intel_pstate/no_turbo").exists() {
+                tmpfiles.push_str(&format!(
+                    "w /sys/devices/system/cpu/intel_pstate/no_turbo - - - - {}\n",
+                    if bt { "0" } else { "1" }
+                ));
+            }
+            if std::path::Path::new("/sys/devices/system/cpu/cpufreq/boost").exists() {
+                tmpfiles.push_str(&format!(
+                    "w /sys/devices/system/cpu/cpufreq/boost - - - - {}\n",
+                    if bt { "1" } else { "0" }
+                ));
+            }
+        }
+        if let Err(e) = std::fs::create_dir_all("/etc/tmpfiles.d")
+            .and_then(|_| std::fs::write("/etc/tmpfiles.d/99-mithrandir-power.conf", tmpfiles))
+        {
+            errors.push(format!("Failed to persist power settings: {}", e));
         }
     }
 

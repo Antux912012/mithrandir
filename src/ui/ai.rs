@@ -56,6 +56,10 @@ fn provider_index_from_id(id: &str) -> u32 {
 
 fn execute_ai_fix_command(cmd: &str) -> Result<(i32, String, String), String> {
     let trimmed = cmd.trim();
+    let (safe, reason) = SafetyGuard::is_command_safe(trimmed);
+    if !safe {
+        return Err(reason);
+    }
     if let Some(elevated) = trimmed.strip_prefix("sudo ") {
         HostBridge::run_privileged(&["sh", "-c", elevated.trim_start()])
     } else {
@@ -947,35 +951,70 @@ impl AIPage {
                                         let toast_fix = toast_c.clone();
                                         let cmd_str = cmd.clone();
                                         exec_btn.connect_clicked(move |b| {
-                                            b.set_sensitive(false);
+                                            let (safe, reason) = SafetyGuard::is_command_safe(&cmd_str);
+                                            if !safe {
+                                                if let Some(ref o) = *toast_fix {
+                                                    o.add_toast(Toast::new(&reason));
+                                                }
+                                                return;
+                                            }
+                                            let dialog = adw::AlertDialog::builder()
+                                                .heading("Run Proposed System Command?")
+                                                .body(&format!(
+                                                    "Review this command carefully before executing:\n\n{}",
+                                                    cmd_str
+                                                ))
+                                                .build();
+                                            dialog.add_response("cancel", "Cancel");
+                                            dialog.add_response("run", "Run Command");
+                                            dialog.set_response_appearance("run", adw::ResponseAppearance::Destructive);
+                                            dialog.set_default_response(Some("cancel"));
+                                            dialog.set_close_response("cancel");
+
                                             let cmd_run = cmd_str.clone();
                                             let toast_run = toast_fix.clone();
                                             let b_run = b.clone();
-                                            let (tx_fix, rx_fix) = mpsc::channel();
+                                            dialog.connect_response(None, move |_, resp| {
+                                                if resp != "run" {
+                                                    return;
+                                                }
+                                                b_run.set_sensitive(false);
+                                                let cmd_exec = cmd_run.clone();
+                                                let toast_exec = toast_run.clone();
+                                                let b_exec = b_run.clone();
+                                                let (tx_fix, rx_fix) = mpsc::channel();
 
-                                            std::thread::spawn(move || {
-                                                let r = execute_ai_fix_command(&cmd_run);
-                                                let _ = tx_fix.send(r);
-                                            });
+                                                std::thread::spawn(move || {
+                                                    let r = execute_ai_fix_command(&cmd_exec);
+                                                    let _ = tx_fix.send(r);
+                                                });
 
-                                            glib::timeout_add_local(std::time::Duration::from_millis(100), move || {
-                                                if let Ok(r) = rx_fix.try_recv() {
-                                                    b_run.set_sensitive(true);
-                                                    if let Ok((code, _, err)) = r {
-                                                        if code == 0 {
-                                                            if let Some(ref o) = *toast_run {
-                                                                o.add_toast(Toast::new("Optimization applied successfully!"));
+                                                glib::timeout_add_local(std::time::Duration::from_millis(100), move || {
+                                                    if let Ok(r) = rx_fix.try_recv() {
+                                                        b_exec.set_sensitive(true);
+                                                        match r {
+                                                            Ok((code, _, _)) if code == 0 => {
+                                                                if let Some(ref o) = *toast_exec {
+                                                                    o.add_toast(Toast::new("Optimization applied successfully!"));
+                                                                }
                                                             }
-                                                        } else {
-                                                            if let Some(ref o) = *toast_run {
-                                                                o.add_toast(Toast::new(&format!("Fix failed ({}): {}", code, err.trim())));
+                                                            Ok((code, _, err)) => {
+                                                                if let Some(ref o) = *toast_exec {
+                                                                    o.add_toast(Toast::new(&format!("Fix failed ({}): {}", code, err.trim())));
+                                                                }
+                                                            }
+                                                            Err(e) => {
+                                                                if let Some(ref o) = *toast_exec {
+                                                                    o.add_toast(Toast::new(&e));
+                                                                }
                                                             }
                                                         }
+                                                        return glib::ControlFlow::Break;
                                                     }
-                                                    return glib::ControlFlow::Break;
-                                                }
-                                                glib::ControlFlow::Continue
+                                                    glib::ControlFlow::Continue
+                                                });
                                             });
+                                            dialog.present(Some(b));
                                         });
 
                                         r_row.add_suffix(&exec_btn);

@@ -22,13 +22,10 @@ impl ProcessManager {
     /// Lists active system processes with accurate instantaneous CPU% and RSS MB.
     pub fn list_processes() -> Vec<ProcessItem> {
         // Attempt fast and accurate host ps inspection
-        if let Ok((code, stdout, _)) = HostBridge::run_command("ps", &["-eo", "pid,user,%cpu,%mem,rss,comm,args", "--sort=-%mem"]) {
+        if let Ok((code, stdout, _)) = HostBridge::run_command("ps", &["-eo", "pid=,user=,pcpu=,pmem=,rss=,args=", "--sort=-%mem"]) {
             if code == 0 && !stdout.trim().is_empty() {
                 let mut list = Vec::new();
-                for (idx, line) in stdout.lines().enumerate() {
-                    if idx == 0 {
-                        continue; // Skip header
-                    }
+                for line in stdout.lines() {
                     let parts: Vec<&str> = line.split_whitespace().collect();
                     if parts.len() >= 6 {
                         if let Ok(pid) = parts[0].parse::<u32>() {
@@ -37,12 +34,12 @@ impl ProcessManager {
                             let mem_pct = parts[3].parse::<f32>().unwrap_or(0.0);
                             let rss_kb = parts[4].parse::<f64>().unwrap_or(0.0);
                             let mem_mb = (rss_kb / 1024.0 * 10.0).round() / 10.0;
-                            let name = parts[5].to_string();
-                            let cmd = if parts.len() > 6 {
-                                parts[6..].join(" ")
-                            } else {
-                                name.clone()
-                            };
+                            let cmd = parts[5..].join(" ");
+                            let name = std::path::Path::new(parts[5])
+                                .file_name()
+                                .and_then(|s| s.to_str())
+                                .unwrap_or(parts[5])
+                                .to_string();
 
                             list.push(ProcessItem {
                                 pid,
@@ -114,6 +111,9 @@ impl ProcessManager {
     }
 
     pub fn kill_process(pid: u32, force: bool) -> Result<(), String> {
+        if pid <= 1 || pid > i32::MAX as u32 {
+            return Err(format!("Refusing to signal invalid or system PID {}", pid));
+        }
         let sig = if force { libc::SIGKILL } else { libc::SIGTERM };
         let ret = unsafe { libc::kill(pid as i32, sig) };
         if ret == 0 {

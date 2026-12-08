@@ -30,11 +30,8 @@ impl PackageManager {
     }
 
     fn resolve_tool_bin(tool: &str, home_rel_candidates: &[&str]) -> Option<String> {
-        if let Ok((0, stdout, _)) = HostBridge::run_command("which", &[tool]) {
-            let p = stdout.trim();
-            if !p.is_empty() {
-                return Some(p.to_string());
-            }
+        if let Some(p) = HostBridge::which(tool) {
+            return Some(p);
         }
         if let Ok(home) = std::env::var("HOME") {
             for rel in home_rel_candidates {

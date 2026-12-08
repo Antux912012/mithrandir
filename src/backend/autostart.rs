@@ -163,7 +163,18 @@ impl AutostartManager {
         })
     }
 
+    fn is_safe_file_name(name: &str) -> bool {
+        !name.is_empty()
+            && !name.contains('/')
+            && !name.contains('\\')
+            && !name.contains("..")
+            && Path::new(name).file_name() == Some(std::ffi::OsStr::new(name))
+    }
+
     pub fn toggle_entry(entry: &AutostartEntry, enable: bool) -> Result<(), String> {
+        if !Self::is_safe_file_name(&entry.file_name) {
+            return Err(format!("Unsafe autostart file name: {}", entry.file_name));
+        }
         let user_dir = Self::get_user_autostart_dir();
         fs::create_dir_all(&user_dir).map_err(|e| e.to_string())?;
         let user_file = user_dir.join(&entry.file_name);
@@ -219,6 +230,9 @@ impl AutostartManager {
     }
 
     pub fn remove_entry(entry: &AutostartEntry) -> Result<(), String> {
+        if !Self::is_safe_file_name(&entry.file_name) {
+            return Err(format!("Unsafe autostart file name: {}", entry.file_name));
+        }
         let user_dir = Self::get_user_autostart_dir();
         let user_file = user_dir.join(&entry.file_name);
         if user_file.exists() {

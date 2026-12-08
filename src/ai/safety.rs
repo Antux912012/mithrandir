@@ -7,17 +7,41 @@ impl SafetyGuard {
     pub fn redact_pii(text: &str) -> String {
         let mut result = text.to_string();
 
-        // Redact active username and $HOME
+        // Redact active username, $HOME, hostname, and common bearer/API token prefixes
         if let Ok(user) = env::var("USER") {
             if !user.is_empty() {
                 let pattern = format!("/home/{}", user);
                 result = result.replace(&pattern, "/home/[REDACTED_USER]");
+                result = result.replace(&format!("USER={}", user), "USER=[REDACTED_USER]");
+                result = result.replace(&format!(" {} ", user), " [REDACTED_USER] ");
+            }
+        }
+        if let Ok(host) = std::fs::read_to_string("/etc/hostname") {
+            let h = host.trim();
+            if h.len() >= 3 {
+                result = result.replace(h, "[REDACTED_HOST]");
             }
         }
         if let Ok(home) = env::var("HOME") {
             if !home.is_empty() && home != "/" && !home.starts_with("/home/") {
                 result = result.replace(&home, "/home/[REDACTED_USER]");
             }
+        }
+        for prefix in ["Bearer ", "ghp_", "gho_", "sk-", "AIza"] {
+            let mut out = String::with_capacity(result.len());
+            let mut rest = result.as_str();
+            while let Some(idx) = rest.find(prefix) {
+                out.push_str(&rest[..idx]);
+                out.push_str(prefix);
+                out.push_str("[REDACTED]");
+                let after = &rest[idx + prefix.len()..];
+                let end = after
+                    .find(|c: char| c.is_whitespace() || matches!(c, '"' | '\'' | ',' | ';'))
+                    .unwrap_or(after.len());
+                rest = &after[end..];
+            }
+            out.push_str(rest);
+            result = out;
         }
 
         // Generic /home/<user> fallback (redacts all occurrences on each line)
@@ -50,22 +74,31 @@ impl SafetyGuard {
         if trimmed.is_empty() {
             return (false, "Command is empty.".to_string());
         }
+        let without_devnull = trimmed.replace("2>/dev/null", "");
+        if without_devnull
+            .chars()
+            .any(|c| matches!(c, ';' | '$' | '`' | '\n' | '\r'))
+            || without_devnull.contains("&&")
+            || without_devnull.contains("||")
+        {
+            return (false, "Shell chaining or command substitution is blocked.".to_string());
+        }
 
         let denylist = [
-            ("rm -rf /", "Catastrophic filesystem deletion attempted"),
-            ("rm -fr /", "Catastrophic filesystem deletion attempted"),
-            ("rm -rf /*", "Catastrophic filesystem deletion attempted"),
+            ("rm -rf", "Recursive deletion attempted"),
+            ("rm -fr", "Recursive deletion attempted"),
+            ("rm -r", "Recursive deletion attempted"),
             ("--no-preserve-root", "Dangerous root deletion flag detected"),
             ("mkfs", "Filesystem format command detected"),
+            ("wipefs", "Filesystem signature wipe detected"),
             ("dd if=", "Direct disk overwriting (dd) command detected"),
-            ("> /dev/sd", "Direct raw block device write detected"),
-            (">/dev/sd", "Direct raw block device write detected"),
-            ("> /dev/nvme", "Direct raw block device write detected"),
-            (">/dev/nvme", "Direct raw block device write detected"),
-            (":(){:|:&};:", "Fork bomb script detected"),
-            ("chmod -r 777", "Dangerous root permission tampering detected"),
-            ("chmod 777 /", "Dangerous root permission tampering detected"),
-            ("chown -r", "Recursive ownership change detected"),
+            ("dd of=", "Direct disk overwriting (dd) command detected"),
+            ("chmod ", "Permission tampering blocked in auto-exec"),
+            ("chown ", "Ownership change blocked in auto-exec"),
+            ("pkexec ", "Privilege escalation wrapper blocked in auto-exec"),
+            ("bash -c", "Nested shell invocation blocked"),
+            ("sh -c", "Nested shell invocation blocked"),
+            ("eval ", "Shell eval blocked"),
             ("shutdown", "System power manipulation blocked in auto-exec"),
             ("reboot", "System reboot blocked in auto-exec"),
             ("poweroff", "System poweroff blocked in auto-exec"),

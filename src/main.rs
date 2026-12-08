@@ -150,6 +150,13 @@ fn main() {
             .iter()
             .any(|a| a == "--background" || a == "--minimized" || a == "--keep-alive");
 
+        // Apply hardware acceleration settings BEFORE spawning threads (setenv on POSIX is not thread-safe)
+        let init_settings = mithrandir::AppSettings::get();
+        mithrandir::GraphicsManager::apply_acceleration_settings(
+            init_settings.hardware_acceleration,
+            &init_settings.graphics_renderer,
+        );
+
         // Start background optimization monitor thread (runs every 60s)
         std::thread::spawn(|| {
             loop {
@@ -166,16 +173,13 @@ fn main() {
             }
         });
 
-        // Apply hardware acceleration settings (Vulkan / OpenGL / Cairo CPU fallback)
-        let init_settings = mithrandir::AppSettings::get();
-        mithrandir::GraphicsManager::apply_acceleration_settings(
-            init_settings.hardware_acceleration,
-            &init_settings.graphics_renderer,
-        );
-
         let app = adw::Application::builder()
             .application_id("io.github.antux912012.Mithrandir")
             .build();
+
+        app.connect_shutdown(|_| {
+            mithrandir::ai::ElrondEngineController::stop_managed_server();
+        });
 
         // Query initial power saver state and create thread-safe shared flag
         let initial_power_saver = mithrandir::PowerManager::is_power_saver_active();

@@ -10,6 +10,11 @@ impl HostBridge {
         Path::new("/.flatpak-info").exists()
     }
 
+    /// Returns true if running within a Snap sandbox container.
+    pub fn is_snap() -> bool {
+        std::env::var_os("SNAP").is_some()
+    }
+
     /// Wraps a command so it executes on the host OS if running inside Flatpak.
     pub fn wrap_command(cmd: &str, args: &[&str]) -> Command {
         if Self::is_flatpak() {

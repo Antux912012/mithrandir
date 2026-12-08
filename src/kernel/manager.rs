@@ -125,18 +125,31 @@ impl KernelManager {
         }
 
         let distro = DistroDetector::detect();
+        let is_valid_pkg = |s: &str| {
+            !s.is_empty()
+                && s.len() <= 128
+                && !s.starts_with('-')
+                && s.bytes()
+                    .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'+' | b'_' | b'-'))
+        };
         let res = match distro.family {
             DistroFamily::Debian => {
                 let pkg = kernel
                     .package_name
                     .clone()
                     .unwrap_or_else(|| format!("linux-image-{}", kernel.version));
+                if !is_valid_pkg(&pkg) {
+                    return Err(format!("Invalid kernel package name: {}", pkg));
+                }
                 let headers = format!("linux-headers-{}", kernel.version);
-                let cmd = format!(
-                    "apt-get remove -y --purge '{}' '{}' 2>/dev/null || apt-get remove -y --purge '{}'; apt-get autoremove -y",
-                    pkg, headers, pkg
-                );
-                HostBridge::run_privileged(&["sh", "-c", &cmd])?
+                if is_valid_pkg(&headers) {
+                    match HostBridge::run_privileged(&["apt-get", "remove", "-y", "--purge", &pkg, &headers]) {
+                        Ok((0, out, err)) => (0, out, err),
+                        _ => HostBridge::run_privileged(&["apt-get", "remove", "-y", "--purge", &pkg])?,
+                    }
+                } else {
+                    HostBridge::run_privileged(&["apt-get", "remove", "-y", "--purge", &pkg])?
+                }
             }
             DistroFamily::Fedora => {
                 let pkg = kernel

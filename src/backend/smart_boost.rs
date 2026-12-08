@@ -169,7 +169,8 @@ impl SmartBoostEngine {
 
         if ram_exceeded || temp_exceeded {
             *LAST_AUTO_BOOST.lock().unwrap_or_else(|e| e.into_inner()) = Some(now);
-            let res = Self::execute_boost(temp_exceeded, ram_exceeded);
+            // Never trigger interactive pkexec drop_caches from the background timer; only clean temp caches
+            let res = Self::execute_boost(true, false);
             if !res.already_running {
                 return Some(res);
             }

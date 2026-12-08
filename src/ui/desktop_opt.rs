@@ -69,10 +69,15 @@ impl DesktopOptPage {
                 "Ubuntu-family distribution not detected"
             })
             .build();
+        let distro_safe_group = PreferencesGroup::builder()
+            .title("Safe Distro Optimizations (Ubuntu / Debian / Fedora / Arch)")
+            .description("Reversible SSD TRIM, journal caps, inotify, BBR, and distro package-manager tuning")
+            .build();
 
         page.add(&gnome_group);
         page.add(&kde_group);
         page.add(&ubuntu_group);
+        page.add(&distro_safe_group);
 
         // Probe gsettings / kreadconfig / systemctl off the main thread
         let (tx, rx) = async_channel::unbounded::<Vec<OptimizationItem>>();
@@ -83,6 +88,7 @@ impl DesktopOptPage {
         let gg = gnome_group.clone();
         let kg = kde_group.clone();
         let ug = ubuntu_group.clone();
+        let dsg = distro_safe_group.clone();
         glib::MainContext::default().spawn_local(async move {
             if let Ok(items) = rx.recv().await {
                 for item in items {
@@ -102,26 +108,42 @@ impl DesktopOptPage {
                             return;
                         }
                         let desired = row.is_active();
-                        match DesktopOptimizer::set_optimization(&opt_id, desired) {
-                            Ok(msg) => {
-                                if let Some(ref ov) = *toast_inner {
-                                    ov.add_toast(Toast::new(&msg));
+                        let oid = opt_id.clone();
+                        let row_c = row.clone();
+                        let guard_c = guard.clone();
+                        let toast_c = toast_inner.clone();
+                        row.set_sensitive(false);
+
+                        let (tx_set, rx_set) = async_channel::unbounded();
+                        std::thread::spawn(move || {
+                            let _ = tx_set.send_blocking(DesktopOptimizer::set_optimization(&oid, desired));
+                        });
+                        glib::MainContext::default().spawn_local(async move {
+                            if let Ok(res) = rx_set.recv().await {
+                                row_c.set_sensitive(true);
+                                match res {
+                                    Ok(msg) => {
+                                        if let Some(ref ov) = *toast_c {
+                                            ov.add_toast(Toast::new(&msg));
+                                        }
+                                    }
+                                    Err(err) => {
+                                        guard_c.set(true);
+                                        row_c.set_active(!desired);
+                                        guard_c.set(false);
+                                        if let Some(ref ov) = *toast_c {
+                                            ov.add_toast(Toast::new(&err));
+                                        }
+                                    }
                                 }
                             }
-                            Err(err) => {
-                                guard.set(true);
-                                row.set_active(!desired);
-                                guard.set(false);
-                                if let Some(ref ov) = *toast_inner {
-                                    ov.add_toast(Toast::new(&err));
-                                }
-                            }
-                        }
+                        });
                     });
 
                     match item.category.as_str() {
                         "gnome" => gg.add(&sw),
                         "kde" => kg.add(&sw),
+                        "distro_safe" => dsg.add(&sw),
                         _ => ug.add(&sw),
                     }
                 }

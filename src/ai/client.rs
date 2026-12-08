@@ -125,16 +125,24 @@ impl AIClient {
             cfg_content.push_str(&format!("header = \"{}: {}\"\n", k, escaped));
         }
 
-        // Write secret headers to a 0600 temp file when running on host so keys stay out of /proc/pid/cmdline
-        let cfg_path = if !HostBridge::is_flatpak() {
-            let p = std::env::temp_dir().join(format!("mithrandir-curl-{}.cfg", std::process::id()));
+        // Write secret headers to a unique 0600 temp file so keys stay out of /proc/pid/cmdline
+        static CURL_CFG_SEQ: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+        let seq = CURL_CFG_SEQ.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        let cfg_dir = if HostBridge::is_flatpak() {
+            std::env::var_os("XDG_RUNTIME_DIR")
+                .map(std::path::PathBuf::from)
+                .unwrap_or_else(std::env::temp_dir)
+        } else {
+            std::env::temp_dir()
+        };
+        let cfg_path = {
+            let p = cfg_dir.join(format!("mithrandir-curl-{}-{}.cfg", std::process::id(), seq));
             #[cfg(unix)]
             {
                 use std::os::unix::fs::OpenOptionsExt;
                 if let Ok(mut f) = std::fs::OpenOptions::new()
-                    .create(true)
+                    .create_new(true)
                     .write(true)
-                    .truncate(true)
                     .mode(0o600)
                     .open(&p)
                 {
@@ -156,8 +164,6 @@ impl AIClient {
                     None
                 }
             }
-        } else {
-            None
         };
 
         let mut args: Vec<String> = vec![
