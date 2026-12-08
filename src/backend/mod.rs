@@ -6,6 +6,7 @@ pub mod autostart;
 pub mod services;
 pub mod packages;
 pub mod btrfs;
+pub mod backup;
 pub mod coreboot;
 pub mod indicator;
 pub mod host_bridge;
@@ -25,7 +26,11 @@ pub use processes::{ProcessManager, ProcessItem};
 pub use autostart::{AutostartManager, AutostartEntry};
 pub use services::{ServiceManager, ServiceInfo};
 pub use packages::{PackageManager, PackageItem};
-pub use btrfs::{BtrfsManager, BtrfsSnapshot};
+pub use btrfs::{BtrfsHealth, BtrfsManager, BtrfsSnapshot, RetentionPolicy, SubvolumeTarget};
+pub use backup::{
+    BackupCapabilities, BackupEngine, BackupManager, CloudProvider, CloudSecrets,
+    CloudTargetConfig, LocalBackupJob, LvmVolumeInfo,
+};
 pub use coreboot::{CorebootCmosOption, CorebootManager, CorebootPersonalisationConfig, CorebootStatus};
 pub use indicator::{NotificationManager, BackgroundDaemon};
 pub use host_bridge::HostBridge;

@@ -113,7 +113,7 @@ impl MithrandirWindow {
         stack.add_titled(&page_services, Some("services"), "Services");
         stack.add_titled(&page_autostart, Some("autostart"), "Startup Apps");
         stack.add_titled(&page_uninstaller, Some("uninstaller"), "Uninstaller");
-        stack.add_titled(&page_btrfs, Some("btrfs"), "BTRFS Snapshots");
+        stack.add_titled(&page_btrfs, Some("btrfs"), "Backups & Snapshots");
         stack.add_titled(&page_desktop_opt, Some("desktop_opt"), "Desktop & Distro");
         stack.add_titled(&page_gaming, Some("gaming"), "Gaming");
         stack.add_titled(&page_firmware, Some("firmware"), "Firmware & UEFI");
@@ -229,8 +229,8 @@ impl MithrandirWindow {
             },
             NavSpec {
                 id: "btrfs",
-                label: "BTRFS Snapshots",
-                subtitle: "Create & restore filesystem snapshots",
+                label: "Backups & Snapshots",
+                subtitle: "BTRFS snapshots, EXT4/LVM incremental, S3 & Cloud backups",
                 icon: "drive-harddisk-symbolic",
                 section: None,
             },

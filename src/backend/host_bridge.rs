@@ -1,6 +1,55 @@
 use std::io::{BufRead, BufReader, Write};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
+use std::sync::atomic::{AtomicU64, Ordering};
+
+static SECRET_FILE_SEQ: AtomicU64 = AtomicU64::new(0);
+
+/// Ephemeral 0600 file in `$XDG_RUNTIME_DIR` (or `temp_dir`) unlinked automatically on drop.
+pub struct TempSecretFile {
+    path: PathBuf,
+}
+
+impl TempSecretFile {
+    pub fn create(prefix: &str, contents: &str) -> Result<Self, String> {
+        let dir = std::env::var_os("XDG_RUNTIME_DIR")
+            .map(PathBuf::from)
+            .filter(|p| p.is_dir())
+            .unwrap_or_else(std::env::temp_dir);
+        let seq = SECRET_FILE_SEQ.fetch_add(1, Ordering::Relaxed);
+        let path = dir.join(format!("{}-{}-{}.sec", prefix, std::process::id(), seq));
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::OpenOptionsExt;
+            let mut f = std::fs::OpenOptions::new()
+                .create_new(true)
+                .write(true)
+                .mode(0o600)
+                .open(&path)
+                .map_err(|e| format!("Failed to create secret temp file: {}", e))?;
+            if let Err(e) = f.write_all(contents.as_bytes()) {
+                let _ = std::fs::remove_file(&path);
+                return Err(format!("Failed to write secret temp file: {}", e));
+            }
+        }
+        #[cfg(not(unix))]
+        {
+            std::fs::write(&path, contents.as_bytes())
+                .map_err(|e| format!("Failed to write secret temp file: {}", e))?;
+        }
+        Ok(Self { path })
+    }
+
+    pub fn path(&self) -> &Path {
+        &self.path
+    }
+}
+
+impl Drop for TempSecretFile {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_file(&self.path);
+    }
+}
 
 pub struct HostBridge;
 
@@ -84,6 +133,79 @@ impl HostBridge {
     /// Executes a command via Polkit pkexec for privilege elevation.
     pub fn run_privileged(args: &[&str]) -> Result<(i32, String, String), String> {
         Self::run_command("pkexec", args)
+    }
+
+    /// Executes `cmd` with environment variables passed via `execve` `envp` (never on CLI cmdline).
+    pub fn run_command_with_env(
+        cmd: &str,
+        args: &[&str],
+        envs: &[(&str, &str)],
+    ) -> Result<(i32, String, String), String> {
+        let mut command = Self::wrap_command(cmd, args);
+        for &(k, v) in envs {
+            command.env(k, v);
+        }
+        let output = command
+            .output()
+            .map_err(|e| format!("Failed to execute '{}': {}", cmd, e))?;
+        Ok((
+            output.status.code().unwrap_or(-1),
+            String::from_utf8_lossy(&output.stdout).to_string(),
+            String::from_utf8_lossy(&output.stderr).to_string(),
+        ))
+    }
+
+    /// Pipes stdout of `pkexec left_args...` directly into stdin of `pkexec right_args...` without `sh -c`.
+    pub fn run_privileged_pipeline(left_args: &[&str], right_args: &[&str]) -> Result<(), String> {
+        let mut left_cmd = Self::wrap_command("pkexec", left_args);
+        left_cmd.stdout(Stdio::piped()).stderr(Stdio::piped());
+        let mut left = left_cmd
+            .spawn()
+            .map_err(|e| format!("Failed to spawn left pipeline stage: {}", e))?;
+
+        let Some(left_out) = left.stdout.take() else {
+            let _ = left.wait();
+            return Err("Failed to capture left pipeline stdout".to_string());
+        };
+
+        let mut right_cmd = Self::wrap_command("pkexec", right_args);
+        right_cmd
+            .stdin(Stdio::from(left_out))
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped());
+        let right = match right_cmd.spawn() {
+            Ok(c) => c,
+            Err(e) => {
+                let _ = left.wait();
+                return Err(format!("Failed to spawn right pipeline stage: {}", e));
+            }
+        };
+
+        let right_out = right
+            .wait_with_output()
+            .map_err(|e| format!("Failed waiting for right pipeline stage: {}", e));
+        let left_out_res = left
+            .wait_with_output()
+            .map_err(|e| format!("Failed waiting for left pipeline stage: {}", e));
+
+        let ro = right_out?;
+        let lo = left_out_res?;
+
+        if !lo.status.success() {
+            return Err(format!(
+                "Pipeline source failed ({}): {}",
+                lo.status.code().unwrap_or(-1),
+                String::from_utf8_lossy(&lo.stderr).trim()
+            ));
+        }
+        if !ro.status.success() {
+            return Err(format!(
+                "Pipeline destination failed ({}): {}",
+                ro.status.code().unwrap_or(-1),
+                String::from_utf8_lossy(&ro.stderr).trim()
+            ));
+        }
+        Ok(())
     }
 
     /// Executes a command via Polkit pkexec while piping `stdin_data` to its standard input.
