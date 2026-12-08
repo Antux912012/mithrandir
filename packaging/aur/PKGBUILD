@@ -1,6 +1,6 @@
 # Maintainer: Antonio De Gaetano <antux912012@users.noreply.github.com>
 pkgname=mithrandir
-pkgver=1.4.3
+pkgver=1.5.0
 pkgrel=1
 pkgdesc="Native GTK4 & Libadwaita GNU/Linux System Optimizer, Elrond AI, Gaming, Firmware & Power Manager in Rust"
 arch=('x86_64' 'aarch64')
@@ -23,6 +23,9 @@ makedepends=(
 )
 optdepends=(
     'btrfs-progs: BTRFS subvolume and snapshot management'
+    'restic: Encrypted local and S3/cloud backups'
+    'rclone: Cloud storage remote backups'
+    'rsync: Incremental EXT4 hard-linked backups'
     'dkms: DKMS kernel module rebuild support'
     'fwupd: LVFS firmware updates and UEFI management'
     'gamemode: Feral GameMode optimization integration'
@@ -30,7 +33,7 @@ optdepends=(
     'power-profiles-daemon: Dynamic system power profile integration'
 )
 source=("${pkgname}-${pkgver}.tar.gz::https://github.com/Antux912012/${pkgname}/archive/refs/tags/v${pkgver}.tar.gz")
-sha256sums=('cd6deff75552fbb182f26ef15747fb7b2e250a53fed1009326ff6c6e1243d202')
+sha256sums=('SKIP')
 
 prepare() {
     cd "${srcdir}/${pkgname}-${pkgver}"

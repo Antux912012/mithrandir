@@ -7,7 +7,6 @@ pub mod services;
 pub mod packages;
 pub mod btrfs;
 pub mod backup;
-pub mod coreboot;
 pub mod indicator;
 pub mod host_bridge;
 pub mod distro;
@@ -32,7 +31,6 @@ pub use backup::{
     BackupCapabilities, BackupEngine, BackupManager, CloudProvider, CloudSecrets,
     CloudTargetConfig, LocalBackupJob, LvmVolumeInfo,
 };
-pub use coreboot::{CorebootCmosOption, CorebootManager, CorebootPersonalisationConfig, CorebootStatus};
 pub use indicator::{NotificationManager, BackgroundDaemon};
 pub use host_bridge::HostBridge;
 pub use distro::{DistroDetector, DistroFamily};

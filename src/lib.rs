@@ -34,10 +34,9 @@ pub use cleaners::{
 pub use backend::{
     AppSettings, AutostartManager, BackgroundDaemon, BackupCapabilities, BackupEngine,
     BackupManager, BatteryInfo, BootAuditInfo, BootProfileInfo, BtrfsHealth, BtrfsManager,
-    CleanCategory, CleanerEngine, CloudProvider, CloudSecrets, CloudTargetConfig, CorebootManager,
-    CorebootPersonalisationConfig, CorebootStatus, DesktopEnv, DesktopOptimizer,
-    DiagnosticsCollector, DistroDetector, DistroFamily, FirewallBackend, FirewallStatus,
-    FirmwareDevice, FirmwareManager, FirmwareUpdate, FlatpakAppPerm, FstabFinding,
+    CleanCategory, CleanerEngine, CloudProvider, CloudSecrets, CloudTargetConfig, DesktopEnv,
+    DesktopOptimizer, DiagnosticsCollector, DistroDetector, DistroFamily, FirewallBackend,
+    FirewallStatus, FirmwareDevice, FirmwareManager, FirmwareUpdate, FlatpakAppPerm, FstabFinding,
     GamingOptimization, GamingOptimizer, GamingToolStatus, GraphicsCapabilities, GraphicsManager,
     HostBridge, HostIdentityInfo, LocalBackupJob, LvmVolumeInfo, NotificationManager,
     OptimizationItem, PackageManager, ProcessManager, RetentionPolicy, SandboxPermManager,

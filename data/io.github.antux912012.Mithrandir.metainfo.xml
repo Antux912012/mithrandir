@@ -91,6 +91,18 @@
   </branding>
   <content_rating type="oars-1.1" />
   <releases>
+    <release version="1.5.0" date="2026-12-08">
+      <description>
+        <p>Mithrandir v1.5.0 — App Permissions, Advanced Backups, Distro Safe-Optimization &amp; YaST-Inspired System Admin:</p>
+        <ul>
+          <li>Flatpak &amp; Snap Permission Manager: Flatseal-style user overrides (`flatpak override --user`) and Snap interface plug connect/disconnect.</li>
+          <li>Advanced Backups &amp; Snapshots: Upgraded BTRFS subvolume snapshots (read-only `-r`, pruning, `btrfs send | receive`, scrub), EXT4/LVM2 incremental `rsync --link-dest`, local Restic/Borg, and encrypted S3 / Cloudflare R2 / MinIO / Backblaze B2 / rclone cloud backups.</li>
+          <li>Safe Distro Optimizations: Reversible tuning for Ubuntu, Debian, Fedora, and Arch Linux (`fstrim.timer`, journal size cap, `inotify`, TCP BBR, DNF/Pacman parallel downloads, `paccache.timer`).</li>
+          <li>YaST2-Inspired System &amp; Security: Distro-agnostic `firewalld`/`ufw` manager, hostname/timezone/NTP/locale controls, read-only user &amp; bootloader audit, `systemd-analyze` boot profiler, and `/etc/fstab` mount audit.</li>
+          <li>EGM Security &amp; Cleaner Hardening: Eliminated `pkexec sh -c` interpolation, guarded `kill_process` and `AutostartManager`, preserved GPU shader caches, and removed unused `tokio` / dormant Coreboot/legacy code.</li>
+        </ul>
+      </description>
+    </release>
     <release version="1.4.3" date="2026-12-05">
       <description>
         <p>Mithrandir v1.4.3 Symbolic Icon &amp; GNOME Panel Polish:</p>

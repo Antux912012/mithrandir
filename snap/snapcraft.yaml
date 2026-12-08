@@ -6,7 +6,8 @@ confinement: strict
 icon: data/icons/hicolor/512x512/apps/io.github.antux912012.Mithrandir.png
 contact: https://github.com/Antux912012/Mithrandir/issues
 issues: https://github.com/Antux912012/Mithrandir/issues
-source-code: https://github.com/Antux912012/Mithrandir
+source-code: https://github.com/Antux912012/mithrandir
+website: https://github.com/Antux912012/mithrandir
 
 platforms:
   amd64:

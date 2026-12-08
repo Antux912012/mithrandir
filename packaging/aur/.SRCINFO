@@ -1,6 +1,6 @@
 pkgbase = mithrandir
 	pkgdesc = Native GTK4 & Libadwaita GNU/Linux System Optimizer, Elrond AI, Gaming, Firmware & Power Manager in Rust
-	pkgver = 1.4.3
+	pkgver = 1.5.0
 	pkgrel = 1
 	url = https://github.com/Antux912012/mithrandir
 	install = mithrandir.install
@@ -15,6 +15,9 @@ pkgbase = mithrandir
 	depends = polkit
 	depends = hicolor-icon-theme
 	optdepends = btrfs-progs: BTRFS subvolume and snapshot management
+	optdepends = restic: Encrypted local and S3/cloud backups
+	optdepends = rclone: Cloud storage remote backups
+	optdepends = rsync: Incremental EXT4 hard-linked backups
 	optdepends = dkms: DKMS kernel module rebuild support
 	optdepends = fwupd: LVFS firmware updates and UEFI management
 	optdepends = gamemode: Feral GameMode optimization integration
@@ -23,7 +26,7 @@ pkgbase = mithrandir
 	provides = mithrandir-rs
 	conflicts = mithrandir-rs
 	replaces = mithrandir-rs
-	source = mithrandir-1.4.3.tar.gz::https://github.com/Antux912012/mithrandir/archive/refs/tags/v1.4.3.tar.gz
-	sha256sums = cd6deff75552fbb182f26ef15747fb7b2e250a53fed1009326ff6c6e1243d202
+	source = mithrandir-1.5.0.tar.gz::https://github.com/Antux912012/mithrandir/archive/refs/tags/v1.5.0.tar.gz
+	sha256sums = SKIP
 
 pkgname = mithrandir
