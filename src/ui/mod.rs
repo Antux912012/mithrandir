@@ -15,6 +15,7 @@ pub mod hardware;
 pub mod preferences;
 pub mod sandbox_perms;
 pub mod window;
+pub mod yast_admin;
 
 pub use window::MithrandirWindow;
 pub use theme::ThemeManager;
@@ -33,3 +34,4 @@ pub use gaming::GamingPage;
 pub use hardware::HardwarePage;
 pub use preferences::PreferencesDialog;
 pub use sandbox_perms::SandboxPermsPage;
+pub use yast_admin::SystemSecurityPage;

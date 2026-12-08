@@ -81,5 +81,31 @@ pub fn build_storage_view(
         page.add(&disk_grp);
     }
 
+    let fstab_grp = adw::PreferencesGroup::builder()
+        .title("/etc/fstab Mount Audit")
+        .description("Checks for missing UUIDs and external/network mounts lacking `nofail`")
+        .build();
+    let findings = crate::backend::yast_admin::YastAdminManager::audit_fstab();
+    if findings.is_empty() {
+        let ok_row = adw::ActionRow::builder()
+            .title("No /etc/fstab Warnings")
+            .subtitle("All checked mount entries look healthy")
+            .use_markup(false)
+            .build();
+        ok_row.add_prefix(&gtk4::Image::from_icon_name("emblem-ok-symbolic"));
+        fstab_grp.add(&ok_row);
+    } else {
+        for f in findings {
+            let warn_row = adw::ActionRow::builder()
+                .title(&format!("[{}] {}", f.severity, f.mount_point))
+                .subtitle(&f.message)
+                .use_markup(false)
+                .build();
+            warn_row.add_prefix(&gtk4::Image::from_icon_name("dialog-warning-symbolic"));
+            fstab_grp.add(&warn_row);
+        }
+    }
+    page.add(&fstab_grp);
+
     page.upcast()
 }

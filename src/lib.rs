@@ -33,12 +33,14 @@ pub use cleaners::{
 
 pub use backend::{
     AppSettings, AutostartManager, BackgroundDaemon, BackupCapabilities, BackupEngine,
-    BackupManager, BatteryInfo, BtrfsHealth, BtrfsManager, CleanCategory, CleanerEngine,
-    CloudProvider, CloudSecrets, CloudTargetConfig, CorebootManager, CorebootPersonalisationConfig,
-    CorebootStatus, DesktopEnv, DesktopOptimizer, DiagnosticsCollector, DistroDetector,
-    DistroFamily, FirmwareDevice, FirmwareManager, FirmwareUpdate, FlatpakAppPerm,
+    BackupManager, BatteryInfo, BootAuditInfo, BootProfileInfo, BtrfsHealth, BtrfsManager,
+    CleanCategory, CleanerEngine, CloudProvider, CloudSecrets, CloudTargetConfig, CorebootManager,
+    CorebootPersonalisationConfig, CorebootStatus, DesktopEnv, DesktopOptimizer,
+    DiagnosticsCollector, DistroDetector, DistroFamily, FirewallBackend, FirewallStatus,
+    FirmwareDevice, FirmwareManager, FirmwareUpdate, FlatpakAppPerm, FstabFinding,
     GamingOptimization, GamingOptimizer, GamingToolStatus, GraphicsCapabilities, GraphicsManager,
-    HostBridge, LocalBackupJob, LvmVolumeInfo, NotificationManager, OptimizationItem,
-    PackageManager, ProcessManager, RetentionPolicy, SandboxPermManager, ServiceManager,
-    SmartBoostEngine, SnapPlugPerm, SubvolumeTarget, SystemMonitor,
+    HostBridge, HostIdentityInfo, LocalBackupJob, LvmVolumeInfo, NotificationManager,
+    OptimizationItem, PackageManager, ProcessManager, RetentionPolicy, SandboxPermManager,
+    ServiceManager, SmartBoostEngine, SnapPlugPerm, SubvolumeTarget, SystemMonitor,
+    UserAuditEntry, YastAdminManager,
 };

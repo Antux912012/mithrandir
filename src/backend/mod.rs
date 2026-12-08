@@ -18,6 +18,7 @@ pub mod gaming;
 pub mod settings;
 pub mod graphics;
 pub mod sandbox_perms;
+pub mod yast_admin;
 
 pub use monitor::{BatteryInfo, SystemMonitor};
 pub use cleaner::{CleanerEngine, CleanCategory};
@@ -42,3 +43,7 @@ pub use gaming::{GamingOptimization, GamingOptimizer, GamingToolStatus};
 pub use settings::AppSettings;
 pub use graphics::{GraphicsManager, GraphicsCapabilities};
 pub use sandbox_perms::{FlatpakAppPerm, SandboxPermManager, SnapPlugPerm};
+pub use yast_admin::{
+    BootAuditInfo, BootProfileInfo, FirewallBackend, FirewallStatus, FstabFinding,
+    HostIdentityInfo, UserAuditEntry, YastAdminManager,
+};

@@ -28,6 +28,7 @@ use crate::ui::sandbox_perms::SandboxPermsPage;
 use crate::ui::services::ServicesPage;
 use crate::ui::theme::ThemeManager;
 use crate::ui::uninstaller::UninstallerPage;
+use crate::ui::yast_admin::SystemSecurityPage;
 
 pub struct MithrandirWindow;
 
@@ -103,6 +104,7 @@ impl MithrandirWindow {
         let page_gaming = GamingPage::build(Some(toast_overlay.clone()));
         let page_firmware = FirmwarePage::build(Some(toast_overlay.clone()));
         let page_sandbox_perms = SandboxPermsPage::build(Some(toast_overlay.clone()));
+        let page_sys_sec = SystemSecurityPage::build(Some(toast_overlay.clone()));
 
         stack.add_titled(&page_dashboard, Some("dashboard"), "Overview");
         stack.add_titled(&page_cleaner, Some("cleaner"), "Smart Cleaner");
@@ -118,6 +120,7 @@ impl MithrandirWindow {
         stack.add_titled(&page_gaming, Some("gaming"), "Gaming");
         stack.add_titled(&page_firmware, Some("firmware"), "Firmware & UEFI");
         stack.add_titled(&page_sandbox_perms, Some("sandbox_perms"), "App Permissions");
+        stack.add_titled(&page_sys_sec, Some("system_security"), "System & Security");
 
         content_toolbar.set_content(Some(&stack));
         let content_nav_page = NavigationPage::builder()
@@ -246,6 +249,13 @@ impl MithrandirWindow {
                 label: "App Permissions",
                 subtitle: "Flatpak (Flatseal) & Snap interface permissions",
                 icon: "security-high-symbolic",
+                section: None,
+            },
+            NavSpec {
+                id: "system_security",
+                label: "System & Security",
+                subtitle: "Firewall, hostname, time, locale, users & boot audit",
+                icon: "preferences-system-network-symbolic",
                 section: None,
             },
             NavSpec {

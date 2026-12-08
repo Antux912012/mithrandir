@@ -60,6 +60,40 @@ impl ServicesPage {
         group.add(&list_box);
         root_box.append(&group);
 
+        let boot_group = PreferencesGroup::builder()
+            .title("Systemd Boot Profiler (systemd-analyze)")
+            .description("Firmware, kernel, userspace boot time and slowest initialization units")
+            .build();
+        let boot_time_row = ActionRow::builder()
+            .title("Boot Time Breakdown")
+            .subtitle("Analyzing boot sequence...")
+            .use_markup(false)
+            .build();
+        boot_group.add(&boot_time_row);
+        root_box.append(&boot_group);
+
+        {
+            let (tx_b, rx_b) = async_channel::unbounded();
+            std::thread::spawn(move || {
+                let _ = tx_b.send_blocking(crate::backend::yast_admin::YastAdminManager::profile_boot());
+            });
+            let bg = boot_group.clone();
+            let btr = boot_time_row.clone();
+            glib::MainContext::default().spawn_local(async move {
+                if let Ok(prof) = rx_b.recv().await {
+                    btr.set_subtitle(&prof.time_summary);
+                    for (unit, dur) in prof.slowest_units.into_iter().take(12) {
+                        let u_row = ActionRow::builder()
+                            .title(&unit)
+                            .subtitle(&format!("Startup duration: {}", dur))
+                            .use_markup(false)
+                            .build();
+                        bg.add(&u_row);
+                    }
+                }
+            });
+        }
+
         let clamp = Clamp::builder()
             .maximum_size(880)
             .child(&root_box)
