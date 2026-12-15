@@ -92,6 +92,10 @@ impl SmartBoostEngine {
     }
 
     pub fn execute_boost(clean_temp: bool, drop_caches: bool) -> BoostResult {
+        Self::execute_boost_internal(clean_temp, drop_caches, true)
+    }
+
+    fn execute_boost_internal(clean_temp: bool, drop_caches: bool, allow_elevation: bool) -> BoostResult {
         // Prevent re-entrancy / notification cascades
         if IS_BOOSTING.compare_exchange(false, true, Ordering::SeqCst, Ordering::SeqCst).is_err() {
             let mem = SystemMonitor::get_memory_info();
@@ -119,14 +123,22 @@ impl SmartBoostEngine {
             CleanerEngine::clean_user_tmp();
         }
 
-        // 2. Drop inactive pagecache & slab caches in a single privileged invocation
+        // 2. Drop inactive pagecache & slab caches
+        let mut drop_ok = true;
         if drop_caches {
-            let _ = HostBridge::run_command("sync", &[]);
-            let _ = HostBridge::run_privileged(&[
-                "sh",
-                "-c",
-                "echo 3 > /proc/sys/vm/drop_caches 2>/dev/null || true; echo 1 > /proc/sys/vm/compact_memory 2>/dev/null || true",
-            ]);
+            unsafe { libc::sync(); }
+            if std::fs::write("/proc/sys/vm/drop_caches", "3\n").is_ok() {
+                let _ = std::fs::write("/proc/sys/vm/compact_memory", "1\n");
+            } else if allow_elevation {
+                // Only invoke interactive pkexec on explicit user-initiated boosts
+                if HostBridge::run_privileged_with_stdin(&["tee", "/proc/sys/vm/drop_caches"], "3\n").is_err() {
+                    drop_ok = false;
+                } else {
+                    let _ = HostBridge::run_privileged_with_stdin(&["tee", "/proc/sys/vm/compact_memory"], "1\n");
+                }
+            } else {
+                drop_ok = false;
+            }
         }
 
         std::thread::sleep(Duration::from_millis(300));
@@ -137,7 +149,7 @@ impl SmartBoostEngine {
         let disk_freed_mb = ((temp_before.saturating_sub(temp_after)) as f64 / (1024.0 * 1024.0) * 10.0).round() / 10.0;
 
         BoostResult {
-            success: true,
+            success: clean_temp || drop_ok,
             already_running: false,
             ram_reclaimed_mb: (ram_reclaimed * 10.0).round() / 10.0,
             disk_freed_mb,
@@ -169,7 +181,8 @@ impl SmartBoostEngine {
 
         if ram_exceeded || temp_exceeded {
             *LAST_AUTO_BOOST.lock().unwrap_or_else(|e| e.into_inner()) = Some(now);
-            let res = Self::execute_boost(temp_exceeded, ram_exceeded);
+            // Never trigger an interactive pkexec prompt from the background daemon.
+            let res = Self::execute_boost_internal(temp_exceeded, ram_exceeded, false);
             if !res.already_running {
                 return Some(res);
             }

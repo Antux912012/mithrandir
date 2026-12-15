@@ -11,8 +11,9 @@ use std::cell::RefCell;
 use std::rc::Rc;
 use std::sync::mpsc;
 use crate::ai::{
-    AIClient, AIOptimizerEngine, ChatMessage, ElrondComputeMode, ElrondEngineController,
-    ElrondHardwareProbe, LocalAgentBridge, LocalServerDetector, SafetyGuard,
+    AIClient, AIOptimizerEngine, AiAgentRole, AiEngineManager, AiTaskStatus, ChatMessage,
+    ElrondComputeMode, ElrondEngineController, ElrondHardwareProbe, LocalAgentBridge,
+    LocalServerDetector, SafetyGuard,
 };
 use crate::backend::host_bridge::HostBridge;
 use crate::backend::settings::AppSettings;
@@ -56,11 +57,84 @@ fn provider_index_from_id(id: &str) -> u32 {
 
 fn execute_ai_fix_command(cmd: &str) -> Result<(i32, String, String), String> {
     let trimmed = cmd.trim();
+    let (safe, reason) = SafetyGuard::is_command_safe(trimmed);
+    if !safe {
+        return Err(format!("Blocked by SafetyGuard: {}", reason));
+    }
     if let Some(elevated) = trimmed.strip_prefix("sudo ") {
         HostBridge::run_privileged(&["sh", "-c", elevated.trim_start()])
     } else {
         HostBridge::run_command("sh", &["-c", trimmed])
     }
+}
+
+fn confirm_and_run_ai_command(
+    parent_widget: &impl IsA<gtk4::Widget>,
+    cmd: String,
+    on_start: impl FnOnce() + 'static,
+    on_finish: impl FnOnce(Result<(i32, String, String), String>) + 'static,
+) {
+    let (safe, reason) = SafetyGuard::is_command_safe(&cmd);
+    if !safe {
+        on_finish(Err(format!("Blocked by SafetyGuard: {}", reason)));
+        return;
+    }
+
+    let is_privileged = cmd.trim_start().starts_with("sudo ");
+    let heading = if is_privileged {
+        "Confirm Privileged Command Execution"
+    } else {
+        "Confirm AI Command Execution"
+    };
+    let body = if is_privileged {
+        format!(
+            "This AI-proposed command requests administrator (root) privileges via pkexec:\n\n{}\n\nOnly proceed if you understand and trust this command.",
+            cmd.trim()
+        )
+    } else {
+        format!(
+            "Execute the following AI-proposed command?\n\n{}",
+            cmd.trim()
+        )
+    };
+
+    let dialog = adw::AlertDialog::builder()
+        .heading(heading)
+        .body(&body)
+        .build();
+    dialog.add_response("cancel", "Cancel");
+    dialog.add_response("execute", "Execute");
+    dialog.set_response_appearance("execute", adw::ResponseAppearance::Destructive);
+    dialog.set_default_response(Some("cancel"));
+    dialog.set_close_response("cancel");
+
+    let on_start_cell = std::rc::Rc::new(std::cell::RefCell::new(Some(on_start)));
+    let on_finish_cell = std::rc::Rc::new(std::cell::RefCell::new(Some(on_finish)));
+
+    dialog.connect_response(None, move |_, response| {
+        if response != "execute" {
+            return;
+        }
+        if let Some(f) = on_start_cell.borrow_mut().take() {
+            f();
+        }
+        let cmd_run = cmd.clone();
+        let (tx, rx) = async_channel::bounded(1);
+        std::thread::spawn(move || {
+            let res = execute_ai_fix_command(&cmd_run);
+            let _ = tx.send_blocking(res);
+        });
+        let on_finish_c = on_finish_cell.clone();
+        glib::MainContext::default().spawn_local(async move {
+            if let Ok(res) = rx.recv().await {
+                if let Some(f) = on_finish_c.borrow_mut().take() {
+                    f(res);
+                }
+            }
+        });
+    });
+
+    dialog.present(Some(parent_widget));
 }
 
 pub struct AIPage;
@@ -500,8 +574,103 @@ impl AIPage {
         proposed_row.add_suffix(&exec_fix_btn);
         task_group.add(&proposed_row);
 
+        // ---------------------------------------------------------
+        // 3b. Orca-Style AI Engine & Profile Manager
+        // ---------------------------------------------------------
+        let orca_group = PreferencesGroup::builder()
+            .title("AI Engine &amp; Profile Orchestrator")
+            .description("Manage named AI accounts/profiles, agent roles, Orca runtime bridge, and task history")
+            .build();
+
+        let orca_status_row = ActionRow::builder()
+            .title("AI Orchestrator Runtime")
+            .subtitle("Checking Orca CLI & managed AI profiles...")
+            .use_markup(false)
+            .build();
+        orca_status_row.add_prefix(&Image::from_icon_name("ai-elrond-symbolic"));
+        orca_group.add(&orca_status_row);
+
+        let profiles_state = Rc::new(RefCell::new(AiEngineManager::list_profiles()));
+        let profile_names: Vec<String> = profiles_state
+            .borrow()
+            .iter()
+            .map(|p| format!("{} ({})", p.name, p.provider))
+            .collect();
+        let profile_name_refs: Vec<&str> = profile_names.iter().map(|s| s.as_str()).collect();
+        let profile_model = gtk4::StringList::new(&profile_name_refs);
+
+        let active_prof_id = AiEngineManager::get_active_profile_id();
+        let initial_prof_idx = active_prof_id
+            .as_deref()
+            .and_then(|id| profiles_state.borrow().iter().position(|p| p.id == id))
+            .unwrap_or(0) as u32;
+
+        let profile_combo = ComboRow::builder()
+            .title("Active AI Profile / Account")
+            .subtitle("Instantly switch between saved provider accounts and local models")
+            .model(&profile_model)
+            .selected(initial_prof_idx)
+            .build();
+
+        let delete_prof_btn = Button::builder()
+            .icon_name("user-trash-symbolic")
+            .css_classes(vec!["destructive-action", "flat"])
+            .tooltip_text("Delete selected AI profile")
+            .valign(Align::Center)
+            .build();
+        profile_combo.add_suffix(&delete_prof_btn);
+        orca_group.add(&profile_combo);
+
+        let save_prof_row = ActionRow::builder()
+            .title("Save Current Settings as Profile")
+            .subtitle("Stores provider, endpoint, model, and API key (0600)")
+            .build();
+        let save_prof_entry = Entry::builder()
+            .placeholder_text("Profile name (e.g. Work Claude)")
+            .hexpand(true)
+            .valign(Align::Center)
+            .build();
+        let save_prof_btn = Button::builder()
+            .label("Save Profile")
+            .css_classes(vec!["pill"])
+            .valign(Align::Center)
+            .build();
+        save_prof_row.add_suffix(&save_prof_entry);
+        save_prof_row.add_suffix(&save_prof_btn);
+        orca_group.add(&save_prof_row);
+
+        let role_model = gtk4::StringList::new(&[
+            "General Assistant",
+            "System Diagnostics",
+            "Performance & Kernel Tuner",
+            "Security & Firewall Auditor",
+        ]);
+        let role_combo = ComboRow::builder()
+            .title("Active Agent Role")
+            .subtitle("Sets the specialized system prompt for dispatched AI tasks")
+            .model(&role_model)
+            .selected(0)
+            .build();
+        orca_group.add(&role_combo);
+
+        let task_history_exp = ExpanderRow::builder()
+            .title("AI Task Dispatch History")
+            .subtitle("0 tasks recorded in this session")
+            .use_markup(false)
+            .build();
+        task_history_exp.add_prefix(&Image::from_icon_name("view-list-symbolic"));
+
+        let clear_tasks_btn = Button::builder()
+            .label("Clear")
+            .css_classes(vec!["flat"])
+            .valign(Align::Center)
+            .build();
+        task_history_exp.add_suffix(&clear_tasks_btn);
+        orca_group.add(&task_history_exp);
+
         root_box.append(&task_group);
         root_box.append(&provider_group);
+        root_box.append(&orca_group);
         root_box.append(&agents_group);
         root_box.append(&elrond_group);
 
@@ -705,18 +874,218 @@ impl AIPage {
         // Active proposed command storage
         let active_cmd_rc: Rc<RefCell<Option<String>>> = Rc::new(RefCell::new(None));
 
-        // Connect Ask AI button
+        // Probe Orca runtime asynchronously
+        {
+            let status_r = orca_status_row.clone();
+            let (tx, rx) = async_channel::bounded(1);
+            std::thread::spawn(move || {
+                let _ = tx.send_blocking(AiEngineManager::detect_orca_runtime());
+            });
+            glib::MainContext::default().spawn_local(async move {
+                if let Ok(rt) = rx.recv().await {
+                    status_r.set_subtitle(&format!(
+                        "{}  |  {} managed profile(s)",
+                        rt.orca_status_summary, rt.managed_accounts_count
+                    ));
+                }
+            });
+        }
+
+        // Helper to refresh AI Task History rows
+        let task_rows_rc: Rc<RefCell<Vec<ActionRow>>> = Rc::new(RefCell::new(Vec::new()));
+        let refresh_task_history: Rc<dyn Fn()> = {
+            let exp = task_history_exp.clone();
+            let rows_c = task_rows_rc.clone();
+            Rc::new(move || {
+                for old in rows_c.borrow_mut().drain(..) {
+                    exp.remove(&old);
+                }
+                let tasks = AiEngineManager::list_tasks();
+                exp.set_subtitle(&format!("{} task(s) recorded in this session", tasks.len()));
+                for t in tasks.iter().take(10) {
+                    let status_lbl = match t.status {
+                        AiTaskStatus::Completed => "Completed",
+                        AiTaskStatus::Failed => "Failed",
+                        AiTaskStatus::Running => "Running",
+                    };
+                    let row = ActionRow::builder()
+                        .title(format!("[{}] {} ({} ms)", status_lbl, t.title, t.duration_ms))
+                        .subtitle(format!("{} • {} ({}) — {}", t.role, t.provider, t.model, t.summary))
+                        .use_markup(false)
+                        .build();
+                    let icon = match t.status {
+                        AiTaskStatus::Completed => "emblem-ok-symbolic",
+                        AiTaskStatus::Failed => "dialog-warning-symbolic",
+                        AiTaskStatus::Running => "emblem-synchronizing-symbolic",
+                    };
+                    row.add_prefix(&Image::from_icon_name(icon));
+                    exp.add_row(&row);
+                    rows_c.borrow_mut().push(row);
+                }
+            })
+        };
+
+        {
+            let refresh_c = refresh_task_history.clone();
+            clear_tasks_btn.connect_clicked(move |_| {
+                AiEngineManager::clear_tasks();
+                refresh_c();
+            });
+        }
+
+        // Profile selector -> syncs to existing Provider/URL/Key/Model UI controls
+        let profile_guard = Rc::new(std::cell::Cell::new(false));
+        {
+            let profs_c = profiles_state.clone();
+            let p_guard = profile_guard.clone();
+            let pr = provider_row.clone();
+            let ue = url_entry.clone();
+            let ke = key_row.clone();
+            let me = model_entry.clone();
+            let p_exp = provider_expander.clone();
+            let toast_c = toast_rc.clone();
+
+            profile_combo.connect_selected_notify(move |combo| {
+                if p_guard.get() {
+                    return;
+                }
+                let idx = combo.selected() as usize;
+                let pid_opt = profs_c.borrow().get(idx).map(|p| p.id.clone());
+                if let Some(pid) = pid_opt {
+                    match AiEngineManager::select_profile(&pid) {
+                        Ok(prof) => {
+                            pr.set_selected(provider_index_from_id(&prof.provider));
+                            ue.set_text(&prof.base_url);
+                            me.set_text(&prof.model);
+                            if !prof.api_key.is_empty() {
+                                ke.set_text(&prof.api_key);
+                            }
+                            p_exp.set_subtitle(&format!("Active: {} ({})", prof.provider, prof.model));
+                            if let Some(ref o) = *toast_c {
+                                o.add_toast(Toast::new(&format!("Switched AI profile to '{}'", prof.name)));
+                            }
+                        }
+                        Err(e) => {
+                            if let Some(ref o) = *toast_c {
+                                o.add_toast(Toast::new(&e));
+                            }
+                        }
+                    }
+                }
+            });
+        }
+
+        // Save Profile button
+        {
+            let profs_c = profiles_state.clone();
+            let p_guard = profile_guard.clone();
+            let p_combo = profile_combo.clone();
+            let p_model = profile_model.clone();
+            let name_e = save_prof_entry.clone();
+            let pr = provider_row.clone();
+            let ue = url_entry.clone();
+            let ke = key_row.clone();
+            let me = model_entry.clone();
+            let toast_c = toast_rc.clone();
+
+            save_prof_btn.connect_clicked(move |_| {
+                let name = name_e.text().trim().to_string();
+                if name.is_empty() {
+                    if let Some(ref o) = *toast_c {
+                        o.add_toast(Toast::new("Enter a profile name first"));
+                    }
+                    return;
+                }
+                let (prov_id, _, _) = provider_info_from_index(pr.selected());
+                let prof = crate::ai::AiProfile {
+                    id: AiEngineManager::make_profile_id(&name),
+                    name: name.clone(),
+                    provider: prov_id.to_string(),
+                    base_url: ue.text().to_string(),
+                    model: me.text().to_string(),
+                    api_key: ke.text().to_string(),
+                    system_prompt: String::new(),
+                };
+                match AiEngineManager::save_profile(prof) {
+                    Ok(updated) => {
+                        p_guard.set(true);
+                        while p_model.n_items() > 0 {
+                            p_model.remove(0);
+                        }
+                        for p in &updated {
+                            p_model.append(&format!("{} ({})", p.name, p.provider));
+                        }
+                        let last_idx = updated.len().saturating_sub(1) as u32;
+                        *profs_c.borrow_mut() = updated;
+                        p_combo.set_selected(last_idx);
+                        p_guard.set(false);
+                        name_e.set_text("");
+                        if let Some(ref o) = *toast_c {
+                            o.add_toast(Toast::new(&format!("Saved AI profile '{}'", name)));
+                        }
+                    }
+                    Err(e) => {
+                        if let Some(ref o) = *toast_c {
+                            o.add_toast(Toast::new(&e));
+                        }
+                    }
+                }
+            });
+        }
+
+        // Delete Profile button
+        {
+            let profs_c = profiles_state.clone();
+            let p_guard = profile_guard.clone();
+            let p_combo = profile_combo.clone();
+            let p_model = profile_model.clone();
+            let toast_c = toast_rc.clone();
+
+            delete_prof_btn.connect_clicked(move |_| {
+                let idx = p_combo.selected() as usize;
+                let pid_opt = profs_c.borrow().get(idx).map(|p| p.id.clone());
+                let Some(pid) = pid_opt else {
+                    return;
+                };
+                match AiEngineManager::delete_profile(&pid) {
+                    Ok(updated) => {
+                        p_guard.set(true);
+                        while p_model.n_items() > 0 {
+                            p_model.remove(0);
+                        }
+                        for p in &updated {
+                            p_model.append(&format!("{} ({})", p.name, p.provider));
+                        }
+                        *profs_c.borrow_mut() = updated;
+                        p_combo.set_selected(0);
+                        p_guard.set(false);
+                        if let Some(ref o) = *toast_c {
+                            o.add_toast(Toast::new("Deleted AI profile"));
+                        }
+                    }
+                    Err(e) => {
+                        if let Some(ref o) = *toast_c {
+                            o.add_toast(Toast::new(&e));
+                        }
+                    }
+                }
+            });
+        }
+
+        // Connect Ask AI button (dispatches via AiEngineManager for role & task history)
         {
             let pe = prompt_entry.clone();
             let ue = url_entry.clone();
             let ke = key_row.clone();
             let me = model_entry.clone();
             let pr = provider_row.clone();
+            let rc = role_combo.clone();
             let rv = response_view.clone();
             let p_row = proposed_row.clone();
             let eb = exec_fix_btn.clone();
             let ab = ask_btn.clone();
             let cmd_rc = active_cmd_rc.clone();
+            let refresh_tasks = refresh_task_history.clone();
 
             ask_btn.connect_clicked(move |_| {
                 let prompt = pe.text().to_string();
@@ -733,23 +1102,33 @@ impl AIPage {
                 let url = ue.text().to_string();
                 let key = ke.text().to_string();
                 let model = me.text().to_string();
+                let role = match rc.selected() {
+                    1 => AiAgentRole::SystemDiagnostics,
+                    2 => AiAgentRole::PerformanceTuner,
+                    3 => AiAgentRole::SecurityAuditor,
+                    _ => AiAgentRole::GeneralAssistant,
+                };
+                let short_title: String = prompt.trim().chars().take(48).collect();
 
-                let (tx, rx) = mpsc::channel();
+                let (tx, rx) = async_channel::bounded(1);
 
                 std::thread::spawn(move || {
                     let client = AIClient::new(prov_name, &url, &key, &model);
                     let messages = vec![
                         ChatMessage {
                             role: "system".to_string(),
-                            content: "You are Mithrandir's AI Linux Optimizer. Propose concise, safe terminal solutions. If a command fix applies, format it as PROPOSED_COMMAND: <cmd>.".to_string(),
+                            content: format!(
+                                "{} Propose concise, safe terminal solutions. If a command fix applies, format it as PROPOSED_COMMAND: <cmd>.",
+                                role.system_prompt()
+                            ),
                         },
                         ChatMessage {
                             role: "user".to_string(),
                             content: prompt,
                         },
                     ];
-                    let res = client.chat(&messages);
-                    let _ = tx.send(res);
+                    let res = AiEngineManager::dispatch_task(&short_title, role, &client, &messages);
+                    let _ = tx.send_blocking(res);
                 });
 
                 let ab_c = ab.clone();
@@ -757,11 +1136,13 @@ impl AIPage {
                 let pr_c = p_row.clone();
                 let eb_c = eb.clone();
                 let cmd_rc_c = cmd_rc.clone();
+                let refresh_c = refresh_tasks.clone();
 
-                glib::timeout_add_local(std::time::Duration::from_millis(150), move || {
-                    if let Ok(res) = rx.try_recv() {
+                glib::MainContext::default().spawn_local(async move {
+                    if let Ok(res) = rx.recv().await {
                         ab_c.set_sensitive(true);
                         ab_c.set_label("Ask AI");
+                        refresh_c();
 
                         match res {
                             Ok(chat_resp) => {
@@ -783,9 +1164,7 @@ impl AIPage {
                                 *cmd_rc_c.borrow_mut() = None;
                             }
                         }
-                        return glib::ControlFlow::Break;
                     }
-                    glib::ControlFlow::Continue
                 });
             });
         }
@@ -796,7 +1175,7 @@ impl AIPage {
             let toast_rc_exec = toast_rc.clone();
             let eb = exec_fix_btn.clone();
 
-            exec_fix_btn.connect_clicked(move |_| {
+            exec_fix_btn.connect_clicked(move |btn| {
                 if let Some(cmd) = cmd_rc.borrow().clone() {
                     let (safe, reason) = SafetyGuard::is_command_safe(&cmd);
                     if !safe {
@@ -806,22 +1185,19 @@ impl AIPage {
                         return;
                     }
 
-                    eb.set_sensitive(false);
-                    eb.set_label("Executing...");
-
-                    let eb_clone = eb.clone();
+                    let eb_start = eb.clone();
+                    let eb_finish = eb.clone();
                     let toast_clone = toast_rc_exec.clone();
-                    let (tx, rx) = mpsc::channel();
-
-                    std::thread::spawn(move || {
-                        let res = execute_ai_fix_command(&cmd);
-                        let _ = tx.send(res);
-                    });
-
-                    glib::timeout_add_local(std::time::Duration::from_millis(100), move || {
-                        if let Ok(res) = rx.try_recv() {
-                            eb_clone.set_sensitive(true);
-                            eb_clone.set_label("Execute Fix");
+                    confirm_and_run_ai_command(
+                        btn,
+                        cmd,
+                        move || {
+                            eb_start.set_sensitive(false);
+                            eb_start.set_label("Executing...");
+                        },
+                        move |res| {
+                            eb_finish.set_sensitive(true);
+                            eb_finish.set_label("Execute Fix");
                             match res {
                                 Ok((0, _, _)) => {
                                     if let Some(ref o) = *toast_clone {
@@ -839,10 +1215,8 @@ impl AIPage {
                                     }
                                 }
                             }
-                            return glib::ControlFlow::Break;
-                        }
-                        glib::ControlFlow::Continue
-                    });
+                        },
+                    );
                 }
             });
         }
@@ -924,9 +1298,14 @@ impl AIPage {
                                 rb_c.append(&insight_row);
 
                                 for rec in report.recommendations {
+                                    let subtitle_text = if let Some(ref cmd) = rec.proposed_command {
+                                        format!("[{}] {}\nCommand: {}", rec.category, rec.description, cmd.trim())
+                                    } else {
+                                        format!("[{}] {}", rec.category, rec.description)
+                                    };
                                     let r_row = ActionRow::builder()
                                         .title(&rec.title)
-                                        .subtitle(format!("[{}] {}", rec.category, rec.description))
+                                        .subtitle(&subtitle_text)
                                         .use_markup(false)
                                         .build();
 
@@ -947,35 +1326,34 @@ impl AIPage {
                                         let toast_fix = toast_c.clone();
                                         let cmd_str = cmd.clone();
                                         exec_btn.connect_clicked(move |b| {
-                                            b.set_sensitive(false);
-                                            let cmd_run = cmd_str.clone();
+                                            let b_start = b.clone();
+                                            let b_finish = b.clone();
                                             let toast_run = toast_fix.clone();
-                                            let b_run = b.clone();
-                                            let (tx_fix, rx_fix) = mpsc::channel();
-
-                                            std::thread::spawn(move || {
-                                                let r = execute_ai_fix_command(&cmd_run);
-                                                let _ = tx_fix.send(r);
-                                            });
-
-                                            glib::timeout_add_local(std::time::Duration::from_millis(100), move || {
-                                                if let Ok(r) = rx_fix.try_recv() {
-                                                    b_run.set_sensitive(true);
-                                                    if let Ok((code, _, err)) = r {
-                                                        if code == 0 {
+                                            confirm_and_run_ai_command(
+                                                b,
+                                                cmd_str.clone(),
+                                                move || b_start.set_sensitive(false),
+                                                move |r| {
+                                                    b_finish.set_sensitive(true);
+                                                    match r {
+                                                        Ok((0, _, _)) => {
                                                             if let Some(ref o) = *toast_run {
                                                                 o.add_toast(Toast::new("Optimization applied successfully!"));
                                                             }
-                                                        } else {
+                                                        }
+                                                        Ok((code, _, err)) => {
                                                             if let Some(ref o) = *toast_run {
                                                                 o.add_toast(Toast::new(&format!("Fix failed ({}): {}", code, err.trim())));
                                                             }
                                                         }
+                                                        Err(e) => {
+                                                            if let Some(ref o) = *toast_run {
+                                                                o.add_toast(Toast::new(&format!("Fix blocked/failed: {}", e)));
+                                                            }
+                                                        }
                                                     }
-                                                    return glib::ControlFlow::Break;
-                                                }
-                                                glib::ControlFlow::Continue
-                                            });
+                                                },
+                                            );
                                         });
 
                                         r_row.add_suffix(&exec_btn);

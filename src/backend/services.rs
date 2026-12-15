@@ -55,6 +55,18 @@ impl ServiceManager {
     }
 
     pub fn manage_service(unit: &str, action: &str) -> Result<(), String> {
+        if !matches!(action, "start" | "stop" | "restart" | "enable" | "disable" | "reload") {
+            return Err(format!("Unsupported systemd action: '{}'", action));
+        }
+        if unit.is_empty()
+            || unit.starts_with('-')
+            || !unit
+                .chars()
+                .all(|c| c.is_ascii_alphanumeric() || matches!(c, '@' | '.' | '_' | '-' | ':'))
+        {
+            return Err(format!("Invalid systemd unit name: '{}'", unit));
+        }
+
         // Try unprivileged host systemctl first, fall back to pkexec
         if let Ok((0, _, _)) = HostBridge::run_command("systemctl", &[action, unit]) {
             return Ok(());

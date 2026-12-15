@@ -145,12 +145,22 @@ pub fn generate_udev_rule() -> String {
 
 /// Generates udev rules for a specific administrator group.
 pub fn generate_udev_rule_for_group(group: &str) -> String {
+    let safe_group = if !group.is_empty()
+        && group.len() <= 32
+        && group
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-')
+    {
+        group
+    } else {
+        "wheel"
+    };
     format!(
         "# Mithrandir-RS Hardware Power Saver permissions\n\
-        # Dynamically generated for group: {group}\n\
-        SUBSYSTEM==\"cpu\", ACTION==\"add\", RUN+=\"/bin/sh -c 'chgrp -R {group} /sys/devices/system/cpu/intel_pstate /sys/devices/system/cpu/cpu*/cpufreq 2>/dev/null && chmod -R g+w /sys/devices/system/cpu/intel_pstate /sys/devices/system/cpu/cpu*/cpufreq'\"\n\
-        SUBSYSTEM==\"module\", KERNEL==\"pcie_aspm\", ACTION==\"add\", RUN+=\"/bin/sh -c 'chgrp {group} /sys/module/pcie_aspm/parameters/policy 2>/dev/null && chmod g+w /sys/module/pcie_aspm/parameters/policy'\"\n",
-        group = group
+        # Dynamically generated for group: {safe_group}\n\
+        SUBSYSTEM==\"cpu\", ACTION==\"add\", RUN+=\"/bin/sh -c 'for f in /sys/devices/system/cpu/intel_pstate/no_turbo /sys/devices/system/cpu/cpufreq/boost /sys/devices/system/cpu/cpu*/cpufreq/scaling_governor /sys/devices/system/cpu/cpu*/cpufreq/energy_performance_preference; do [ -e \\\"$f\\\" ] && chgrp {safe_group} \\\"$f\\\" && chmod g+w \\\"$f\\\"; done'\"\n\
+        SUBSYSTEM==\"module\", KERNEL==\"pcie_aspm\", ACTION==\"add\", RUN+=\"/bin/sh -c '[ -e /sys/module/pcie_aspm/parameters/policy ] && chgrp {safe_group} /sys/module/pcie_aspm/parameters/policy && chmod g+w /sys/module/pcie_aspm/parameters/policy'\"\n",
+        safe_group = safe_group
     )
 }
 

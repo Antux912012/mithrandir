@@ -82,8 +82,10 @@ pub fn apply_preset(preset: PowerPreset) -> Result<(), String> {
         ),
     };
 
-    // 1. power-profiles-daemon (unprivileged D-Bus call)
-    let _ = profiles::set_power_profiles_daemon_profile(ppd_profile);
+    // 1. power-profiles-daemon (unprivileged D-Bus call; optional on systems without PPD)
+    if let Err(e) = profiles::set_power_profiles_daemon_profile(ppd_profile) {
+        tracing::debug!("power-profiles-daemon unavailable or failed: {}", e);
+    }
 
     // 2. Hardware Tunables (sysfs & procfs)
     // Attempt direct write first
@@ -139,7 +141,7 @@ pub fn apply_preset(preset: PowerPreset) -> Result<(), String> {
         run_privileged_helper(Some(bore_val), Some(governor), Some(epp), Some(boost), Some(aspm), false)?;
     }
 
-    if !non_perm_errors.is_empty() && !needs_privileged_helper {
+    if !non_perm_errors.is_empty() {
         return Err(non_perm_errors.join("; "));
     }
 
@@ -150,6 +152,14 @@ pub fn apply_preset(preset: PowerPreset) -> Result<(), String> {
 fn is_permission_error(e: &str) -> bool {
     let el = e.to_lowercase();
     el.contains("permission denied") || el.contains("os error 13") || el.contains("operation not permitted")
+}
+
+fn is_valid_sysfs_token(token: &str) -> bool {
+    let t = token.trim();
+    !t.is_empty()
+        && t.len() <= 64
+        && t.chars()
+            .all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-')
 }
 
 /// Executes the privileged kernel & power state changes via `HostBridge::run_privileged` (compatible with both host and Flatpak sandbox).
@@ -178,16 +188,24 @@ pub fn run_privileged_helper(
     }
 
     if let Some(g) = governor {
+        let trimmed = g.trim();
+        if !is_valid_sysfs_token(trimmed) {
+            return Err(format!("Invalid CPU governor token: '{}'", trimmed));
+        }
         cmds.push(format!(
             "for f in /sys/devices/system/cpu/cpu[0-9]*/cpufreq/scaling_governor; do [ -e \"$f\" ] && echo '{}' > \"$f\" 2>/dev/null || true; done",
-            g.trim()
+            trimmed
         ));
     }
 
     if let Some(ep) = epp {
+        let trimmed = ep.trim();
+        if !is_valid_sysfs_token(trimmed) {
+            return Err(format!("Invalid EPP token: '{}'", trimmed));
+        }
         cmds.push(format!(
             "for f in /sys/devices/system/cpu/cpu[0-9]*/cpufreq/energy_performance_preference; do [ -e \"$f\" ] && echo '{}' > \"$f\" 2>/dev/null || true; done",
-            ep.trim()
+            trimmed
         ));
     }
 
@@ -201,9 +219,13 @@ pub fn run_privileged_helper(
     }
 
     if let Some(asp) = aspm {
+        let trimmed = asp.trim();
+        if !is_valid_sysfs_token(trimmed) {
+            return Err(format!("Invalid PCIe ASPM policy token: '{}'", trimmed));
+        }
         cmds.push(format!(
             "[ -e /sys/module/pcie_aspm/parameters/policy ] && echo '{}' > /sys/module/pcie_aspm/parameters/policy 2>/dev/null || true",
-            asp.trim()
+            trimmed
         ));
     }
 

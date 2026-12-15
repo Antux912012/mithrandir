@@ -24,7 +24,11 @@ impl LocalServerDetector {
 
     /// Queries models from a local OpenAI-compatible endpoint.
     pub fn fetch_models(base_url: &str) -> Vec<String> {
-        let endpoint = format!("{}/models", base_url.trim_end_matches('/'));
+        let lower = base_url.trim().to_ascii_lowercase();
+        if !lower.starts_with("http://") && !lower.starts_with("https://") {
+            return Vec::new();
+        }
+        let endpoint = format!("{}/models", base_url.trim().trim_end_matches('/'));
         let res = HostBridge::run_command("curl", &["-s", "--max-time", "2", &endpoint]);
 
         let mut models = Vec::new();

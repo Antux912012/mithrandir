@@ -398,6 +398,9 @@ impl PackageManager {
     }
 
     pub fn uninstall_package(pkg: &PackageItem) -> Result<(), String> {
+        if pkg.id.is_empty() || pkg.id.starts_with('-') || pkg.id.contains('\0') {
+            return Err(format!("Invalid package identifier: '{}'", pkg.id));
+        }
         let distro = DistroDetector::detect();
         let res = match pkg.pkg_type.as_str() {
             "native" => match distro.family {
@@ -443,7 +446,12 @@ impl PackageManager {
                 if first.0 != 0
                     && (first.2.contains("EACCES") || first.2.contains("permission denied"))
                 {
-                    HostBridge::run_privileged(&[&bin, "uninstall", "-g", &pkg.id])
+                    // Never pass a user-writable $HOME binary to pkexec; only elevate system npm.
+                    if bin == "npm" || bin.starts_with("/usr/") {
+                        HostBridge::run_privileged(&["npm", "uninstall", "-g", &pkg.id])
+                    } else {
+                        Err("Permission denied uninstalling user-local npm package; refused to elevate user-writable npm binary".to_string())
+                    }
                 } else {
                     Ok(first)
                 }
@@ -453,6 +461,12 @@ impl PackageManager {
                     .id
                     .split_once('|')
                     .ok_or_else(|| "Invalid container image identifier".to_string())?;
+                if engine != "podman" && engine != "docker" {
+                    return Err(format!("Unsupported container engine: '{}'", engine));
+                }
+                if img_id.is_empty() || img_id.starts_with('-') {
+                    return Err(format!("Invalid container image ID: '{}'", img_id));
+                }
                 HostBridge::run_command(engine, &["rmi", "-f", img_id])
             }
             _ => return Err("Unknown package type".to_string()),

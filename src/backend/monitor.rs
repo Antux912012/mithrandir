@@ -216,10 +216,13 @@ impl SystemMonitor {
     }
 
     pub fn get_gpus_info() -> Vec<GpuInfo> {
+        static HAS_NVIDIA_SMI: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
         let mut gpus = Vec::new();
 
         // 1. Only invoke nvidia-smi if the NVIDIA kernel module is loaded
-        if Path::new("/proc/driver/nvidia/version").exists() && HostBridge::which("nvidia-smi").is_some() {
+        if Path::new("/proc/driver/nvidia/version").exists()
+            && *HAS_NVIDIA_SMI.get_or_init(|| HostBridge::which("nvidia-smi").is_some())
+        {
             if let Ok((code, stdout, _)) = HostBridge::run_command(
                 "nvidia-smi",
                 &[
@@ -406,9 +409,19 @@ impl SystemMonitor {
             }
         }
 
-        // UPower fallback if sysfs produced no battery data
-        if !found_any && HostBridge::which("upower").is_some() {
-            if let Ok((0, out, _)) = HostBridge::run_command("upower", &["-e"]) {
+        // UPower fallback if sysfs produced no battery data (cached on desktops with no batteries)
+        static UPOWER_HAS_BATTERY: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+        if !found_any {
+            let should_probe = *UPOWER_HAS_BATTERY.get_or_init(|| {
+                if HostBridge::which("upower").is_none() {
+                    return false;
+                }
+                HostBridge::run_command("upower", &["-e"])
+                    .map(|(c, out, _)| c == 0 && out.lines().any(|l| l.to_lowercase().contains("battery")))
+                    .unwrap_or(false)
+            });
+            if should_probe {
+                if let Ok((0, out, _)) = HostBridge::run_command("upower", &["-e"]) {
                 for line in out.lines() {
                     let u_dev = line.trim();
                     if !u_dev.to_lowercase().contains("battery") {
@@ -460,6 +473,7 @@ impl SystemMonitor {
                         }
                     }
                 }
+            }
             }
         }
 

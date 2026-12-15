@@ -11,9 +11,10 @@ pub mod hardware;
 pub mod ui;
 
 pub use ai::{
-    AIClient, AIOptimizerEngine, ChatMessage, ChatResponse, LocalAgentBridge,
-    LocalAgentStatus, LocalServerDetector, LocalServerStatus, OptimizationRecommendation,
-    OptimizationReport, SafetyGuard,
+    AIClient, AIOptimizerEngine, AiAgentRole, AiEngineManager, AiProfile, AiTaskRecord,
+    AiTaskStatus, ChatMessage, ChatResponse, LocalAgentBridge, LocalAgentStatus,
+    LocalServerDetector, LocalServerStatus, OptimizationRecommendation, OptimizationReport,
+    OrcaRuntimeStatus, SafetyGuard,
 };
 
 pub use tray::{MithrandirTray, TrayAction};
@@ -34,8 +35,11 @@ pub use cleaners::{
 pub use backend::{
     AppSettings, AutostartManager, BackgroundDaemon, BatteryInfo, BtrfsManager, CleanCategory,
     CleanerEngine, CorebootManager, CorebootPersonalisationConfig, CorebootStatus, DesktopEnv,
-    DesktopOptimizer, DiagnosticsCollector, DistroDetector, DistroFamily, FirmwareDevice,
-    FirmwareManager, FirmwareUpdate, GamingOptimization, GamingOptimizer, GamingToolStatus,
-    GraphicsCapabilities, GraphicsManager, HostBridge, NotificationManager, OptimizationItem,
-    PackageManager, ProcessManager, ServiceManager, SmartBoostEngine, SystemMonitor,
+    DesktopOptimizer, DiagnosticsCollector, DistroDetector, DistroFamily, DnsBenchmarkResult,
+    DnsVariant, FirewallBackend, FirewallManager, FirewallRule, FirewallStatus, FirmwareDevice,
+    FirmwareManager, FirmwareUpdate, GamingOptimization,
+    GamingOptimizer, GamingToolStatus, GraphicsCapabilities, GraphicsManager, HostBridge,
+    NetworkOptimization, NetworkOptimizer, NetworkStatus, NetworkTestReport, NotificationManager,
+    OptimizationItem, PackageManager, ProcessManager, ServiceManager, SmartBoostEngine,
+    SystemMonitor,
 };

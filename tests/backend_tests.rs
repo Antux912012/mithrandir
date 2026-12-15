@@ -287,12 +287,12 @@ fn test_nixos_immutable_graceful_handling() {
     use mithrandir::os_info::{generate_udev_rule_for_group, LinuxDistro};
 
     let wheel_rule = generate_udev_rule_for_group("wheel");
-    assert!(wheel_rule.contains("chgrp -R wheel"));
     assert!(wheel_rule.contains("chgrp wheel"));
+    assert!(!wheel_rule.contains("chgrp -R"));
 
     let sudo_rule = generate_udev_rule_for_group("sudo");
-    assert!(sudo_rule.contains("chgrp -R sudo"));
     assert!(sudo_rule.contains("chgrp sudo"));
+    assert!(!sudo_rule.contains("chgrp -R"));
 
     // Verify mock NixOS environment handling
     let simulated_nixos = LinuxDistro::NixOS;

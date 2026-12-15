@@ -1,4 +1,4 @@
 # Mithrandir-RS Hardware Power Saver permissions
-# Allows passwordless unprivileged power mode toggling for users in 'wheel' or 'sudo' groups
-SUBSYSTEM=="cpu", ACTION=="add", RUN+="/bin/sh -c '(chgrp -R wheel /sys/devices/system/cpu/intel_pstate /sys/devices/system/cpu/cpu*/cpufreq 2>/dev/null || chgrp -R sudo /sys/devices/system/cpu/intel_pstate /sys/devices/system/cpu/cpu*/cpufreq 2>/dev/null) && chmod -R g+w /sys/devices/system/cpu/intel_pstate /sys/devices/system/cpu/cpu*/cpufreq'"
-SUBSYSTEM=="module", KERNEL=="pcie_aspm", ACTION=="add", RUN+="/bin/sh -c '(chgrp wheel /sys/module/pcie_aspm/parameters/policy 2>/dev/null || chgrp sudo /sys/module/pcie_aspm/parameters/policy 2>/dev/null) && chmod g+w /sys/module/pcie_aspm/parameters/policy'"
+# Allows unprivileged power mode toggling for users in 'wheel' or 'sudo' groups on specific tunables only
+SUBSYSTEM=="cpu", ACTION=="add", RUN+="/bin/sh -c 'for g in wheel sudo; do getent group $g >/dev/null 2>&1 && { for f in /sys/devices/system/cpu/intel_pstate/no_turbo /sys/devices/system/cpu/cpufreq/boost /sys/devices/system/cpu/cpu*/cpufreq/scaling_governor /sys/devices/system/cpu/cpu*/cpufreq/energy_performance_preference; do [ -e \"$f\" ] && chgrp $g \"$f\" && chmod g+w \"$f\"; done; break; }; done'"
+SUBSYSTEM=="module", KERNEL=="pcie_aspm", ACTION=="add", RUN+="/bin/sh -c 'for g in wheel sudo; do getent group $g >/dev/null 2>&1 && { [ -e /sys/module/pcie_aspm/parameters/policy ] && chgrp $g /sys/module/pcie_aspm/parameters/policy && chmod g+w /sys/module/pcie_aspm/parameters/policy; break; }; done'"

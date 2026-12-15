@@ -140,8 +140,6 @@ impl PreferencesDialog {
             let active = row.is_active();
             renderer_row_clone.set_sensitive(active);
             AppSettings::update(|cfg| cfg.hardware_acceleration = active);
-            let cur = AppSettings::get();
-            GraphicsManager::apply_acceleration_settings(active, &cur.graphics_renderer);
         });
         graphics_group.add(&hw_accel_row);
 
@@ -153,8 +151,6 @@ impl PreferencesDialog {
                 _ => "auto",
             };
             AppSettings::update(|cfg| cfg.graphics_renderer = mode.to_string());
-            let cur = AppSettings::get();
-            GraphicsManager::apply_acceleration_settings(cur.hardware_acceleration, mode);
         });
         graphics_group.add(&renderer_row);
 
@@ -193,6 +189,7 @@ impl PreferencesDialog {
             ("btrfs", "BTRFS Snapshots", "drive-harddisk-symbolic"),
             ("desktop_opt", "Desktop & Distro", "preferences-desktop-display-symbolic"),
             ("gaming", "Gaming", "applications-games-symbolic"),
+            ("network", "Networking & DNS", "preferences-system-network-symbolic"),
             ("firmware", "Firmware & UEFI", "application-x-firmware-symbolic"),
         ];
 

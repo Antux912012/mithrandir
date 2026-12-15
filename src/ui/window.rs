@@ -22,6 +22,7 @@ use crate::ui::firmware::FirmwarePage;
 use crate::ui::gaming::GamingPage;
 use crate::ui::hardware::HardwarePage;
 use crate::ui::kernel_power::KernelPowerPage;
+use crate::ui::network::NetworkPage;
 use crate::ui::preferences::PreferencesDialog;
 use crate::ui::processes::ProcessesPage;
 use crate::ui::services::ServicesPage;
@@ -100,6 +101,7 @@ impl MithrandirWindow {
         let page_btrfs = BtrfsPage::build();
         let page_desktop_opt = DesktopOptPage::build(Some(toast_overlay.clone()));
         let page_gaming = GamingPage::build(Some(toast_overlay.clone()));
+        let page_network = NetworkPage::build(Some(toast_overlay.clone()));
         let page_firmware = FirmwarePage::build(Some(toast_overlay.clone()));
 
         stack.add_titled(&page_dashboard, Some("dashboard"), "Overview");
@@ -114,6 +116,7 @@ impl MithrandirWindow {
         stack.add_titled(&page_btrfs, Some("btrfs"), "BTRFS Snapshots");
         stack.add_titled(&page_desktop_opt, Some("desktop_opt"), "Desktop & Distro");
         stack.add_titled(&page_gaming, Some("gaming"), "Gaming");
+        stack.add_titled(&page_network, Some("network"), "Networking");
         stack.add_titled(&page_firmware, Some("firmware"), "Firmware & UEFI");
 
         content_toolbar.set_content(Some(&stack));
@@ -187,6 +190,13 @@ impl MithrandirWindow {
                 label: "Gaming",
                 subtitle: "Proton sysctl, GameMode, shader cache & performance",
                 icon: "applications-games-symbolic",
+                section: None,
+            },
+            NavSpec {
+                id: "network",
+                label: "Networking",
+                subtitle: "TCP/IP tuning, one-click DNS presets & latency tester",
+                icon: "preferences-system-network-symbolic",
                 section: None,
             },
             NavSpec {

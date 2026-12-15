@@ -65,7 +65,10 @@ static SETTINGS_INSTANCE: OnceLock<Mutex<AppSettings>> = OnceLock::new();
 
 impl AppSettings {
     pub fn config_path() -> PathBuf {
-        let home = std::env::var("HOME").unwrap_or_else(|_| "/tmp".to_string());
+        let home = match std::env::var("HOME") {
+            Ok(h) if !h.is_empty() => h,
+            _ => return PathBuf::from("/nonexistent/settings.json"),
+        };
         let modern = PathBuf::from(&home).join(".config/io.github.antux912012.Mithrandir/settings.json");
         if modern.exists() {
             return modern;
@@ -90,12 +93,34 @@ impl AppSettings {
     }
 
     pub fn save(&self) {
+        if std::env::var("HOME").map(|h| h.is_empty()).unwrap_or(true) {
+            return;
+        }
         let path = Self::config_path();
         if let Some(parent) = path.parent() {
             let _ = fs::create_dir_all(parent);
         }
         if let Ok(content) = serde_json::to_string_pretty(self) {
-            let _ = fs::write(&path, content);
+            #[cfg(unix)]
+            {
+                use std::io::Write;
+                use std::os::unix::fs::OpenOptionsExt;
+                use std::os::unix::fs::PermissionsExt;
+                if let Ok(mut file) = fs::OpenOptions::new()
+                    .create(true)
+                    .write(true)
+                    .truncate(true)
+                    .mode(0o600)
+                    .open(&path)
+                {
+                    let _ = file.write_all(content.as_bytes());
+                    let _ = fs::set_permissions(&path, fs::Permissions::from_mode(0o600));
+                }
+            }
+            #[cfg(not(unix))]
+            {
+                let _ = fs::write(&path, content);
+            }
         }
     }
 

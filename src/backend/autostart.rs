@@ -18,8 +18,30 @@ pub struct AutostartManager;
 
 impl AutostartManager {
     fn get_user_autostart_dir() -> PathBuf {
-        let home = std::env::var("HOME").unwrap_or_else(|_| "/tmp".to_string());
-        PathBuf::from(home).join(".config/autostart")
+        match std::env::var("HOME") {
+            Ok(home) if !home.is_empty() => PathBuf::from(home).join(".config/autostart"),
+            _ => PathBuf::from("/nonexistent/.config/autostart"),
+        }
+    }
+
+    fn require_user_autostart_dir() -> Result<PathBuf, String> {
+        let home = std::env::var("HOME")
+            .ok()
+            .filter(|h| !h.is_empty())
+            .ok_or_else(|| "HOME environment variable is not set".to_string())?;
+        Ok(PathBuf::from(home).join(".config/autostart"))
+    }
+
+    fn validate_desktop_filename(file_name: &str) -> Result<&str, String> {
+        if file_name.is_empty()
+            || file_name.contains('/')
+            || file_name.contains('\\')
+            || file_name.contains("..")
+            || !file_name.ends_with(".desktop")
+        {
+            return Err(format!("Invalid autostart file name: '{}'", file_name));
+        }
+        Ok(file_name)
     }
 
     pub fn is_mithrandir_autostart_enabled() -> bool {
@@ -164,9 +186,10 @@ impl AutostartManager {
     }
 
     pub fn toggle_entry(entry: &AutostartEntry, enable: bool) -> Result<(), String> {
-        let user_dir = Self::get_user_autostart_dir();
+        let file_name = Self::validate_desktop_filename(&entry.file_name)?;
+        let user_dir = Self::require_user_autostart_dir()?;
         fs::create_dir_all(&user_dir).map_err(|e| e.to_string())?;
-        let user_file = user_dir.join(&entry.file_name);
+        let user_file = user_dir.join(file_name);
 
         let content = if user_file.exists() {
             fs::read_to_string(&user_file).unwrap_or_default()
@@ -194,7 +217,7 @@ impl AutostartManager {
     }
 
     pub fn add_entry(name: &str, exec: &str, comment: &str) -> Result<(), String> {
-        let user_dir = Self::get_user_autostart_dir();
+        let user_dir = Self::require_user_autostart_dir()?;
         fs::create_dir_all(&user_dir).map_err(|e| e.to_string())?;
 
         let safe_name: String = name
@@ -219,8 +242,9 @@ impl AutostartManager {
     }
 
     pub fn remove_entry(entry: &AutostartEntry) -> Result<(), String> {
-        let user_dir = Self::get_user_autostart_dir();
-        let user_file = user_dir.join(&entry.file_name);
+        let file_name = Self::validate_desktop_filename(&entry.file_name)?;
+        let user_dir = Self::require_user_autostart_dir()?;
+        let user_file = user_dir.join(file_name);
         if user_file.exists() {
             fs::remove_file(user_file).map_err(|e| e.to_string())?;
         }

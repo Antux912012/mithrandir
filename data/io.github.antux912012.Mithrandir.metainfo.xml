@@ -91,6 +91,17 @@
   </branding>
   <content_rating type="oars-1.1" />
   <releases>
+    <release version="1.6.0" date="2026-12-15">
+      <description>
+        <p>Mithrandir v1.6.0 Networking, DNS Optimizer, Advanced Firewall &amp; Orca AI Orchestrator:</p>
+        <ul>
+          <li>Networking &amp; One-Click DNS: Added TCP/IP stack optimizations (BBR, Fair Queue, Fast Open, MTU probing, 16 MB buffers), concurrent UDP DNS latency tester, custom IPv4/IPv6 DNS, and presets for Cloudflare, AdGuard Public, Cisco OpenDNS, Google DNS, and DNS4EU.</li>
+          <li>Advanced Firewall Management: Added multi-backend UFW/firewalld management, lockdown mode, logging &amp; zone controls, quick service presets, custom port/CIDR rule builder, and active rule deletion.</li>
+          <li>Orca-Style AI Engine &amp; Profile Manager: Added named AI profiles (0600), specialized agent roles, Orca CLI runtime bridge, and task dispatch history.</li>
+          <li>Security &amp; Threading Hardening: Eliminated main-thread UI blocking, hardened SafetyGuard &amp; AI command confirmation dialogs, fixed multi-threaded env var races, and tightened sysfs/udev/cleaner guards.</li>
+        </ul>
+      </description>
+    </release>
     <release version="1.4.3" date="2026-12-05">
       <description>
         <p>Mithrandir v1.4.3 Symbolic Icon &amp; GNOME Panel Polish:</p>

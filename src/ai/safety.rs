@@ -25,14 +25,17 @@ impl SafetyGuard {
         for line in result.lines() {
             let mut modified_line = line.to_string();
             let mut search_from = 0usize;
-            while let Some(rel_pos) = modified_line[search_from..].find("/home/") {
+            while search_from < modified_line.len() {
+                let Some(rel_pos) = modified_line[search_from..].find("/home/") else {
+                    break;
+                };
                 let pos = search_from + rel_pos;
                 let rest = &modified_line[pos + 6..];
                 if let Some(end_slash) = rest.find('/') {
                     let user_part = &rest[..end_slash];
                     if !user_part.is_empty() && user_part != "[REDACTED_USER]" {
-                        let full_user_path = format!("/home/{}", user_part);
-                        modified_line = modified_line.replace(&full_user_path, "/home/[REDACTED_USER]");
+                        let end_pos = pos + 6 + end_slash;
+                        modified_line.replace_range(pos..end_pos, "/home/[REDACTED_USER]");
                         search_from = pos + "/home/[REDACTED_USER]".len();
                         continue;
                     }
@@ -55,6 +58,10 @@ impl SafetyGuard {
             ("rm -rf /", "Catastrophic filesystem deletion attempted"),
             ("rm -fr /", "Catastrophic filesystem deletion attempted"),
             ("rm -rf /*", "Catastrophic filesystem deletion attempted"),
+            ("rm -rf ~", "Home directory deletion attempted"),
+            ("rm -fr ~", "Home directory deletion attempted"),
+            ("rm -rf $home", "Home directory deletion attempted"),
+            ("rm -fr $home", "Home directory deletion attempted"),
             ("--no-preserve-root", "Dangerous root deletion flag detected"),
             ("mkfs", "Filesystem format command detected"),
             ("dd if=", "Direct disk overwriting (dd) command detected"),
@@ -70,6 +77,15 @@ impl SafetyGuard {
             ("reboot", "System reboot blocked in auto-exec"),
             ("poweroff", "System poweroff blocked in auto-exec"),
             ("halt", "System halt blocked in auto-exec"),
+            ("$(", "Subshell command substitution blocked"),
+            ("`", "Backtick command substitution blocked"),
+            ("base64 -d", "Encoded payload execution blocked"),
+            ("eval ", "Dynamic eval execution blocked"),
+            ("sh -c", "Nested shell invocation blocked"),
+            ("bash -c", "Nested shell invocation blocked"),
+            ("python -c", "Inline interpreter execution blocked"),
+            ("python3 -c", "Inline interpreter execution blocked"),
+            ("perl -e", "Inline interpreter execution blocked"),
         ];
 
         // Collapse arbitrary whitespace/tabs/newlines to single spaces to prevent denylist evasion
@@ -91,6 +107,10 @@ impl SafetyGuard {
                 || normalized.contains("|sh")
                 || normalized.contains("| bash")
                 || normalized.contains("|bash")
+                || normalized.contains("| zsh")
+                || normalized.contains("|zsh")
+                || normalized.contains("| dash")
+                || normalized.contains("|dash")
                 || normalized.contains("| sudo")
                 || normalized.contains("|sudo"))
         {

@@ -26,26 +26,57 @@ pub struct CleanResult {
 pub struct CleanerEngine;
 
 impl CleanerEngine {
+    const USER_CACHE_EXCLUSIONS: &'static [&'static str] = &[
+        "thumbnails",
+        "mozilla",
+        "google-chrome",
+        "chromium",
+        "BraveSoftware",
+        "microsoft-edge",
+        "pip",
+    ];
+
     pub fn is_path_safe(target: &Path) -> bool {
-        let canonical = match target.canonicalize() {
-            Ok(c) => c,
-            Err(_) => target.to_path_buf(),
+        let canonical = if target.exists() {
+            match target.canonicalize() {
+                Ok(c) => c,
+                Err(_) => return false,
+            }
+        } else {
+            target.to_path_buf()
         };
 
-        let forbidden: &[&str] = &[
+        let forbidden_exact: &[&str] = &[
             "/", "/bin", "/boot", "/dev", "/etc", "/home", "/lib", "/lib64",
-            "/opt", "/proc", "/root", "/run", "/sbin", "/sys", "/usr", "/var",
+            "/opt", "/proc", "/root", "/run", "/sbin", "/sys", "/tmp", "/usr", "/var",
         ];
 
-        for f in forbidden {
+        for f in forbidden_exact {
             if canonical == Path::new(f) {
                 return false;
             }
         }
 
-        if let Ok(home) = std::env::var("HOME") {
-            if canonical == Path::new(&home) {
+        let forbidden_subtrees: &[&str] = &[
+            "/bin", "/boot", "/dev", "/etc", "/lib", "/lib64",
+            "/proc", "/root", "/sbin", "/sys", "/usr",
+        ];
+
+        for prefix in forbidden_subtrees {
+            if canonical.starts_with(prefix) {
                 return false;
+            }
+        }
+
+        if let Ok(home) = std::env::var("HOME") {
+            if !home.is_empty() {
+                let home_p = Path::new(&home);
+                if canonical == home_p
+                    || canonical.starts_with(home_p.join(".ssh"))
+                    || canonical.starts_with(home_p.join(".gnupg"))
+                {
+                    return false;
+                }
             }
         }
 
@@ -87,7 +118,10 @@ impl CleanerEngine {
     ];
 
     pub fn get_category_definitions() -> Vec<CleanCategory> {
-        let home = std::env::var("HOME").unwrap_or_else(|_| "/tmp".to_string());
+        let home = std::env::var("HOME")
+            .ok()
+            .filter(|h| !h.is_empty())
+            .unwrap_or_else(|| "/nonexistent".to_string());
         let home_p = PathBuf::from(&home);
 
         let pkg_cache_path = Self::PKG_CACHE_DIRS
@@ -188,7 +222,10 @@ impl CleanerEngine {
     }
 
     pub fn get_categories() -> Vec<CleanCategory> {
-        let home = std::env::var("HOME").unwrap_or_else(|_| "/tmp".to_string());
+        let home = std::env::var("HOME")
+            .ok()
+            .filter(|h| !h.is_empty())
+            .unwrap_or_else(|| "/nonexistent".to_string());
         let home_ref = PathBuf::from(&home);
 
         Self::get_category_definitions()
@@ -197,8 +234,7 @@ impl CleanerEngine {
                 let (size_bytes, file_count) = match cat.id.as_str() {
                     "tmp" => Self::scan_user_tmp(),
                     "user_cache" => {
-                        let exclusions = ["thumbnails", "mozilla", "google-chrome", "chromium", "BraveSoftware", "microsoft-edge", "pip"];
-                        Self::scan_path_excluding(&cat.path, &exclusions)
+                        Self::scan_path_excluding(&cat.path, Self::USER_CACHE_EXCLUSIONS)
                     }
                     "browser_cache" => Self::sum_dirs(&Self::browser_cache_dirs(&home_ref)),
                     "stremio_cache" => Self::sum_dirs(&Self::stremio_cache_dirs(&home_ref)),
@@ -355,14 +391,16 @@ impl CleanerEngine {
     }
 
     pub fn clean_category_checked(cat_id: &str) -> Result<CleanResult, String> {
-        let home = std::env::var("HOME").unwrap_or_else(|_| "/tmp".to_string());
+        let home = std::env::var("HOME")
+            .ok()
+            .filter(|h| !h.is_empty())
+            .ok_or_else(|| "HOME environment variable is not set".to_string())?;
         let home_p = PathBuf::from(&home);
 
         let (bytes, count) = match cat_id {
             "thumbnails" => Self::clean_path(&home_p.join(".cache/thumbnails")),
             "user_cache" => {
-                let exclusions = ["thumbnails", "mozilla", "google-chrome", "chromium", "BraveSoftware", "microsoft-edge", "pip"];
-                Self::clean_path_excluding(&home_p.join(".cache"), &exclusions)
+                Self::clean_path_excluding(&home_p.join(".cache"), Self::USER_CACHE_EXCLUSIONS)
             }
             "browser_cache" => Self::clean_dirs(&Self::browser_cache_dirs(&home_p)),
             "stremio_cache" => Self::clean_dirs(&Self::stremio_cache_dirs(&home_p)),

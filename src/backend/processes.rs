@@ -114,8 +114,13 @@ impl ProcessManager {
     }
 
     pub fn kill_process(pid: u32, force: bool) -> Result<(), String> {
+        if pid <= 1 {
+            return Err(format!("Refusing to signal protected PID {}", pid));
+        }
+        let raw_pid = i32::try_from(pid)
+            .map_err(|_| format!("PID {} exceeds maximum valid i32 range", pid))?;
         let sig = if force { libc::SIGKILL } else { libc::SIGTERM };
-        let ret = unsafe { libc::kill(pid as i32, sig) };
+        let ret = unsafe { libc::kill(raw_pid, sig) };
         if ret == 0 {
             Ok(())
         } else {

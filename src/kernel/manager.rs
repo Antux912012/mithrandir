@@ -119,6 +119,15 @@ impl KernelManager {
         None
     }
 
+    fn is_valid_pkg_name(name: &str) -> bool {
+        !name.is_empty()
+            && !name.starts_with('-')
+            && name.len() <= 128
+            && name
+                .chars()
+                .all(|c| c.is_ascii_alphanumeric() || matches!(c, '+' | '.' | '-' | '_'))
+    }
+
     pub fn remove_kernel(kernel: &InstalledKernel) -> Result<String, String> {
         if kernel.is_running {
             return Err(format!("Refusing to remove the currently running kernel ({})", kernel.version));
@@ -131,18 +140,28 @@ impl KernelManager {
                     .package_name
                     .clone()
                     .unwrap_or_else(|| format!("linux-image-{}", kernel.version));
+                if !Self::is_valid_pkg_name(&pkg) {
+                    return Err(format!("Invalid kernel package name: {}", pkg));
+                }
                 let headers = format!("linux-headers-{}", kernel.version);
-                let cmd = format!(
-                    "apt-get remove -y --purge '{}' '{}' 2>/dev/null || apt-get remove -y --purge '{}'; apt-get autoremove -y",
-                    pkg, headers, pkg
-                );
-                HostBridge::run_privileged(&["sh", "-c", &cmd])?
+                let mut args = vec!["apt-get", "remove", "-y", "--purge", pkg.as_str()];
+                let has_headers = Self::is_valid_pkg_name(&headers)
+                    && HostBridge::run_command("dpkg", &["-s", &headers])
+                        .map(|(c, _, _)| c == 0)
+                        .unwrap_or(false);
+                if has_headers {
+                    args.push(headers.as_str());
+                }
+                HostBridge::run_privileged(&args)?
             }
             DistroFamily::Fedora => {
                 let pkg = kernel
                     .package_name
                     .clone()
                     .unwrap_or_else(|| format!("kernel-core-{}", kernel.version));
+                if !Self::is_valid_pkg_name(&pkg) {
+                    return Err(format!("Invalid kernel package name: {}", pkg));
+                }
                 HostBridge::run_privileged(&["dnf", "remove", "-y", &pkg])?
             }
             DistroFamily::Arch => {
@@ -150,6 +169,9 @@ impl KernelManager {
                     .package_name
                     .as_deref()
                     .ok_or_else(|| format!("No pacman package owns {}", kernel.vmlinuz_path))?;
+                if !Self::is_valid_pkg_name(pkg) {
+                    return Err(format!("Invalid kernel package name: {}", pkg));
+                }
                 HostBridge::run_privileged(&["pacman", "-R", "--noconfirm", pkg])?
             }
             _ => return Err("Unsupported distro family for automated kernel removal".to_string()),

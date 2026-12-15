@@ -2,6 +2,23 @@
 
 All notable changes to **Mithrandir** are documented in this file.
 
+## [1.6.0] - 2026-12-15
+
+### Added
+- **Networking & One-Click DNS Optimizer** (`src/backend/network.rs`, `src/ui/network.rs`):
+  - One-click DNS presets with variants and explanations for Cloudflare, AdGuard Public, Cisco OpenDNS, Google DNS, and DNS4EU.
+  - Custom IPv4/IPv6 DNS configuration with strict IP validation, NetworkManager (`nmcli`) / `systemd-resolved` / `/etc/resolv.conf` support, and one-click DHCP reset.
+  - Concurrent UDP:53 Network & DNS Benchmark Tester that measures latency and recommends the fastest reliable DNS.
+  - Kernel TCP/IP stack optimizations (TCP BBR, Fair Queue, TCP Fast Open, MTU probing, 16 MB socket buffers) with `/etc/sysctl.d/99-mithrandir-network.conf` persistence.
+- **Advanced Firewall Management** (`src/backend/firewall.rs`, `src/ui/network.rs`):
+  - Multi-backend UFW and `firewalld` management (enable/disable, default incoming policies, logging levels, firewalld zones, Lockdown Mode, and Reset with confirmation modal).
+  - Quick service presets (rate-limited SSH, HTTP, HTTPS, KDE Connect, LocalSend) and custom port/range/CIDR rule builder with active rule inspection and deletion.
+- **Orca-Style AI Engine & Profile Orchestrator** (`src/ai/manager.rs`, `src/ui/ai.rs`):
+  - Multi-profile AI account management (`0o600` persistence), specialized agent roles (`GeneralAssistant`, `SystemDiagnostics`, `PerformanceTuner`, `SecurityAuditor`), Orca CLI runtime bridge, and task dispatch history.
+
+### Security & Fixes
+- Eliminated main-thread `pkexec` / `walkdir` UI freezes, fixed `std::env::set_var` multi-threaded data race, hardened `SafetyGuard` and AI command confirmation modals, and removed shell interpolation in privileged helpers.
+
 ## [1.4.0] - 2026-11-22
 
 ### Added

@@ -150,6 +150,14 @@ fn main() {
             .iter()
             .any(|a| a == "--background" || a == "--minimized" || a == "--keep-alive");
 
+        // Apply hardware acceleration settings (Vulkan / OpenGL / Cairo CPU fallback)
+        // Must happen before spawning any background threads (std::env::set_var is not thread-safe).
+        let init_settings = mithrandir::AppSettings::get();
+        mithrandir::GraphicsManager::apply_acceleration_settings(
+            init_settings.hardware_acceleration,
+            &init_settings.graphics_renderer,
+        );
+
         // Start background optimization monitor thread (runs every 60s)
         std::thread::spawn(|| {
             loop {
@@ -165,13 +173,6 @@ fn main() {
                 }
             }
         });
-
-        // Apply hardware acceleration settings (Vulkan / OpenGL / Cairo CPU fallback)
-        let init_settings = mithrandir::AppSettings::get();
-        mithrandir::GraphicsManager::apply_acceleration_settings(
-            init_settings.hardware_acceleration,
-            &init_settings.graphics_renderer,
-        );
 
         let app = adw::Application::builder()
             .application_id("io.github.antux912012.Mithrandir")
@@ -235,51 +236,77 @@ fn main() {
                 while let Ok(action) = rx_channel.recv().await {
                     match action {
                         mithrandir::TrayAction::RunSmartboost => {
-                            if let Some(res) = mithrandir::tray::MithrandirTray::execute_tray_smartboost() {
-                                let body = format!(
-                                    "Reclaimed {:.1} MB RAM and freed {:.1} MB disk cache.",
-                                    res.ram_reclaimed_mb, res.disk_freed_mb
-                                );
-                                mithrandir::NotificationManager::send_notification("⚡ Smart Boost", &body);
-                            }
+                            let (res_tx, res_rx) = async_channel::bounded(1);
+                            std::thread::spawn(move || {
+                                let res = mithrandir::tray::MithrandirTray::execute_tray_smartboost();
+                                let _ = res_tx.send_blocking(res);
+                            });
+                            gtk4::glib::spawn_future_local(async move {
+                                if let Ok(Some(res)) = res_rx.recv().await {
+                                    let body = format!(
+                                        "Reclaimed {:.1} MB RAM and freed {:.1} MB disk cache.",
+                                        res.ram_reclaimed_mb, res.disk_freed_mb
+                                    );
+                                    mithrandir::NotificationManager::send_notification("⚡ Smart Boost", &body);
+                                }
+                            });
                         }
                         mithrandir::TrayAction::ApplyPreset(preset) => {
-                            match mithrandir::apply_preset(preset) {
-                                Ok(_) => {
-                                    let msg = format!("Applied Power Preset: {}", preset.name());
-                                    mithrandir::NotificationManager::send_notification("⚡ Power Management", &msg);
-                                    let is_battery = preset == mithrandir::PowerPreset::Battery;
-                                    ps_arc.store(is_battery, std::sync::atomic::Ordering::SeqCst);
-                                    mithrandir::tray::sync_tray_power_saver(is_battery);
-                                    mithrandir::ui::DashboardPage::update_ui_power_saver(is_battery);
+                            let ps_arc_clone = ps_arc.clone();
+                            let (res_tx, res_rx) = async_channel::bounded(1);
+                            std::thread::spawn(move || {
+                                let res = mithrandir::apply_preset(preset);
+                                let _ = res_tx.send_blocking(res);
+                            });
+                            gtk4::glib::spawn_future_local(async move {
+                                if let Ok(res) = res_rx.recv().await {
+                                    match res {
+                                        Ok(_) => {
+                                            let msg = format!("Applied Power Preset: {}", preset.name());
+                                            mithrandir::NotificationManager::send_notification("⚡ Power Management", &msg);
+                                            let is_battery = preset == mithrandir::PowerPreset::Battery;
+                                            ps_arc_clone.store(is_battery, std::sync::atomic::Ordering::SeqCst);
+                                            mithrandir::tray::sync_tray_power_saver(is_battery);
+                                            mithrandir::ui::DashboardPage::update_ui_power_saver(is_battery);
+                                        }
+                                        Err(e) => {
+                                            let err_msg = format!("Failed to apply preset {}: {}", preset.name(), e);
+                                            mithrandir::NotificationManager::send_notification("⚠️ Power Error", &err_msg);
+                                        }
+                                    }
                                 }
-                                Err(e) => {
-                                    let err_msg = format!("Failed to apply preset {}: {}", preset.name(), e);
-                                    mithrandir::NotificationManager::send_notification("⚠️ Power Error", &err_msg);
-                                }
-                            }
+                            });
                         }
                         mithrandir::TrayAction::TogglePowerSaver(enable) => {
-                            let res = mithrandir::PowerManager::set_power_saver(enable);
-                            match res {
-                                Ok(_) => {
-                                    let body = if enable {
-                                        "Hardware Power Saver Enabled (Turbo Disabled, EPP Power, PCIe ASPM Powersupersave)"
-                                    } else {
-                                        "Hardware Power Saver Disabled (Performance Restored)"
-                                    };
-                                    mithrandir::NotificationManager::send_notification("⚡ Power Management", body);
-                                    mithrandir::ui::DashboardPage::update_ui_power_saver(enable);
+                            let ps_arc_clone = ps_arc.clone();
+                            let (res_tx, res_rx) = async_channel::bounded(1);
+                            std::thread::spawn(move || {
+                                let res = mithrandir::PowerManager::set_power_saver(enable);
+                                let _ = res_tx.send_blocking(res);
+                            });
+                            gtk4::glib::spawn_future_local(async move {
+                                if let Ok(res) = res_rx.recv().await {
+                                    match res {
+                                        Ok(_) => {
+                                            let body = if enable {
+                                                "Hardware Power Saver Enabled (Turbo Disabled, EPP Power, PCIe ASPM Powersupersave)"
+                                            } else {
+                                                "Hardware Power Saver Disabled (Performance Restored)"
+                                            };
+                                            mithrandir::NotificationManager::send_notification("⚡ Power Management", body);
+                                            mithrandir::ui::DashboardPage::update_ui_power_saver(enable);
+                                        }
+                                        Err(e) => {
+                                            eprintln!("Failed to toggle power saver: {}", e);
+                                            ps_arc_clone.store(!enable, std::sync::atomic::Ordering::SeqCst);
+                                            mithrandir::tray::sync_tray_power_saver(!enable);
+                                            mithrandir::ui::DashboardPage::update_ui_power_saver(!enable);
+                                            let err_msg = format!("Failed to change power profile: {}", e);
+                                            mithrandir::NotificationManager::send_notification("⚠️ Power Saver Error", &err_msg);
+                                        }
+                                    }
                                 }
-                                Err(e) => {
-                                    eprintln!("Failed to toggle power saver: {}", e);
-                                    ps_arc.store(!enable, std::sync::atomic::Ordering::SeqCst);
-                                    mithrandir::tray::sync_tray_power_saver(!enable);
-                                    mithrandir::ui::DashboardPage::update_ui_power_saver(!enable);
-                                    let err_msg = format!("Failed to change power profile: {}", e);
-                                    mithrandir::NotificationManager::send_notification("⚠️ Power Saver Error", &err_msg);
-                                }
-                            }
+                            });
                         }
                         mithrandir::TrayAction::OpenMithrandir => {
                             if let Some(w) = win_weak.upgrade() {

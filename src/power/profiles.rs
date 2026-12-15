@@ -232,18 +232,29 @@ pub fn set_aspm_policy_at(aspm_path: &Path, policy: &str) -> Result<(), String> 
 
 // ================= POWER PROFILES DAEMON (D-BUS) =================
 
+static SYSTEM_BUS: std::sync::OnceLock<Result<Connection, String>> = std::sync::OnceLock::new();
+
+fn system_connection() -> Result<&'static Connection, String> {
+    match SYSTEM_BUS.get_or_init(|| {
+        Connection::system().map_err(|e| format!("System D-Bus unavailable: {}", e))
+    }) {
+        Ok(conn) => Ok(conn),
+        Err(e) => Err(e.clone()),
+    }
+}
+
 pub fn get_power_profiles_daemon_active_profile() -> Result<String, String> {
-    let conn = Connection::system().map_err(|e| format!("System D-Bus unavailable: {}", e))?;
+    let conn = system_connection()?;
 
     // Try net.hadess.PowerProfiles first
-    if let Ok(proxy) = zbus::blocking::Proxy::new(&conn, HADESS_DEST, HADESS_PATH, HADESS_INTERFACE) {
+    if let Ok(proxy) = zbus::blocking::Proxy::new(conn, HADESS_DEST, HADESS_PATH, HADESS_INTERFACE) {
         if let Ok(active) = proxy.get_property::<String>("ActiveProfile") {
             return Ok(active);
         }
     }
 
     // Try org.freedesktop.UPower.PowerProfiles fallback
-    if let Ok(proxy) = zbus::blocking::Proxy::new(&conn, UPOWER_DEST, UPOWER_PATH, UPOWER_INTERFACE) {
+    if let Ok(proxy) = zbus::blocking::Proxy::new(conn, UPOWER_DEST, UPOWER_PATH, UPOWER_INTERFACE) {
         if let Ok(active) = proxy.get_property::<String>("ActiveProfile") {
             return Ok(active);
         }
@@ -253,17 +264,17 @@ pub fn get_power_profiles_daemon_active_profile() -> Result<String, String> {
 }
 
 pub fn set_power_profiles_daemon_profile(profile: &str) -> Result<(), String> {
-    let conn = Connection::system().map_err(|e| format!("System D-Bus unavailable: {}", e))?;
+    let conn = system_connection()?;
 
     // Try net.hadess.PowerProfiles
-    if let Ok(proxy) = zbus::blocking::Proxy::new(&conn, HADESS_DEST, HADESS_PATH, HADESS_INTERFACE) {
+    if let Ok(proxy) = zbus::blocking::Proxy::new(conn, HADESS_DEST, HADESS_PATH, HADESS_INTERFACE) {
         if proxy.set_property("ActiveProfile", profile).is_ok() {
             return Ok(());
         }
     }
 
     // Try org.freedesktop.UPower.PowerProfiles fallback
-    if let Ok(proxy) = zbus::blocking::Proxy::new(&conn, UPOWER_DEST, UPOWER_PATH, UPOWER_INTERFACE) {
+    if let Ok(proxy) = zbus::blocking::Proxy::new(conn, UPOWER_DEST, UPOWER_PATH, UPOWER_INTERFACE) {
         if proxy.set_property("ActiveProfile", profile).is_ok() {
             return Ok(());
         }

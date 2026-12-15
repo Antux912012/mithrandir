@@ -151,25 +151,33 @@ impl KernelPowerPage {
             }
             let active = row.is_active();
             if bore::is_bore_supported() {
-                let res = bore::set_bore_state(active)
-                    .or_else(|_| run_privileged_helper(Some(active), None, None, None, None, false));
-                match res {
-                    Ok(_) => {
-                        let _ = bore::persist_bore_state(active);
-                        if let Some(ref overlay) = *toast_rc_bore {
-                            overlay.add_toast(Toast::new(if active {
-                                "BORE scheduler enabled"
-                            } else {
-                                "Vanilla EEVDF scheduler enabled"
-                            }));
+                let toast_rc_inner = toast_rc_bore.clone();
+                let (tx, rx) = async_channel::bounded(1);
+                std::thread::spawn(move || {
+                    let res = bore::set_bore_state(active)
+                        .or_else(|_| run_privileged_helper(Some(active), None, None, None, None, false));
+                    let _ = tx.send_blocking(res);
+                });
+                gtk4::glib::MainContext::default().spawn_local(async move {
+                    if let Ok(res) = rx.recv().await {
+                        match res {
+                            Ok(_) => {
+                                if let Some(ref overlay) = *toast_rc_inner {
+                                    overlay.add_toast(Toast::new(if active {
+                                        "BORE scheduler enabled"
+                                    } else {
+                                        "Vanilla EEVDF scheduler enabled"
+                                    }));
+                                }
+                            }
+                            Err(e) => {
+                                if let Some(ref overlay) = *toast_rc_inner {
+                                    overlay.add_toast(Toast::new(&format!("Failed to toggle BORE: {}", e)));
+                                }
+                            }
                         }
                     }
-                    Err(e) => {
-                        if let Some(ref overlay) = *toast_rc_bore {
-                            overlay.add_toast(Toast::new(&format!("Failed to toggle BORE: {}", e)));
-                        }
-                    }
-                }
+                });
             }
         });
         sched_group.add(&bore_switch);
@@ -574,63 +582,87 @@ impl KernelPowerPage {
             let turbo_sw = turbo_switch.clone();
             let aspm_r = aspm_row.clone();
 
-            btn.connect_clicked(move |_| {
-                match apply_preset(preset) {
-                    Ok(_) => {
-                        for (p, b) in all_btns.borrow().iter() {
-                            if *p == preset {
-                                b.set_label("Active");
-                                b.add_css_class("suggested-action");
-                            } else {
-                                b.set_label("Apply");
-                                b.remove_css_class("suggested-action");
-                            }
-                        }
+            btn.connect_clicked(move |clicked_btn| {
+                clicked_btn.set_sensitive(false);
+                let clicked_btn_c = clicked_btn.clone();
+                let all_btns_c = all_btns.clone();
+                let toast_rc_c = toast_rc.clone();
+                let updating_preset_c = updating_preset.clone();
+                let bore_sw_c = bore_sw.clone();
+                let gov_r_c = gov_r.clone();
+                let gov_vec_c = gov_vec.clone();
+                let epp_r_c = epp_r.clone();
+                let epp_vec_c = epp_vec.clone();
+                let turbo_sw_c = turbo_sw.clone();
+                let aspm_r_c = aspm_r.clone();
 
-                        // Refresh all widgets on KernelPowerPage to match live system state
-                        updating_preset.set(true);
-                        if let Some(b_state) = bore::get_bore_state() {
-                            bore_sw.set_active(b_state);
-                        }
-                        if let Some(g_cur) = get_current_governor() {
-                            if let Some(pos) = gov_vec.iter().position(|g| g == &g_cur) {
-                                gov_r.set_selected(pos as u32);
-                            }
-                        }
-                        if let Some(e_cur) = get_current_epp() {
-                            if let Some(pos) = epp_vec.iter().position(|e| e == &e_cur) {
-                                epp_r.set_selected(pos as u32);
-                            }
-                        }
-                        if let Some(t_cur) = is_turbo_boost_enabled() {
-                            turbo_sw.set_active(t_cur);
-                        }
-                        if let Some(a_cur) = get_current_aspm_policy() {
-                            if let Some(pos) = aspm_policies.iter().position(|p| *p == a_cur) {
-                                aspm_r.set_selected(pos as u32);
-                            }
-                        }
-                        updating_preset.set(false);
+                let (tx, rx) = async_channel::bounded(1);
+                std::thread::spawn(move || {
+                    let res = apply_preset(preset);
+                    let _ = tx.send_blocking(res);
+                });
 
-                        let is_battery = preset == PowerPreset::Battery;
-                        crate::tray::sync_tray_power_saver(is_battery);
-                        crate::ui::DashboardPage::update_ui_power_saver(is_battery);
-                        if let Some(ref overlay) = *toast_rc {
-                            overlay.add_toast(Toast::new(&format!(
-                                "Applied {} preset successfully",
-                                preset.name()
-                            )));
+                gtk4::glib::MainContext::default().spawn_local(async move {
+                    if let Ok(res) = rx.recv().await {
+                        clicked_btn_c.set_sensitive(true);
+                        match res {
+                            Ok(_) => {
+                                for (p, b) in all_btns_c.borrow().iter() {
+                                    if *p == preset {
+                                        b.set_label("Active");
+                                        b.add_css_class("suggested-action");
+                                    } else {
+                                        b.set_label("Apply");
+                                        b.remove_css_class("suggested-action");
+                                    }
+                                }
+
+                                // Refresh all widgets on KernelPowerPage to match live system state
+                                updating_preset_c.set(true);
+                                if let Some(b_state) = bore::get_bore_state() {
+                                    bore_sw_c.set_active(b_state);
+                                }
+                                if let Some(g_cur) = get_current_governor() {
+                                    if let Some(pos) = gov_vec_c.iter().position(|g| g == &g_cur) {
+                                        gov_r_c.set_selected(pos as u32);
+                                    }
+                                }
+                                if let Some(e_cur) = get_current_epp() {
+                                    if let Some(pos) = epp_vec_c.iter().position(|e| e == &e_cur) {
+                                        epp_r_c.set_selected(pos as u32);
+                                    }
+                                }
+                                if let Some(t_cur) = is_turbo_boost_enabled() {
+                                    turbo_sw_c.set_active(t_cur);
+                                }
+                                if let Some(a_cur) = get_current_aspm_policy() {
+                                    if let Some(pos) = aspm_policies.iter().position(|p| *p == a_cur) {
+                                        aspm_r_c.set_selected(pos as u32);
+                                    }
+                                }
+                                updating_preset_c.set(false);
+
+                                let is_battery = preset == PowerPreset::Battery;
+                                crate::tray::sync_tray_power_saver(is_battery);
+                                crate::ui::DashboardPage::update_ui_power_saver(is_battery);
+                                if let Some(ref overlay) = *toast_rc_c {
+                                    overlay.add_toast(Toast::new(&format!(
+                                        "Applied {} preset successfully",
+                                        preset.name()
+                                    )));
+                                }
+                            }
+                            Err(e) => {
+                                if let Some(ref overlay) = *toast_rc_c {
+                                    overlay.add_toast(Toast::new(&format!(
+                                        "Error applying preset: {}",
+                                        e
+                                    )));
+                                }
+                            }
                         }
                     }
-                    Err(e) => {
-                        if let Some(ref overlay) = *toast_rc {
-                            overlay.add_toast(Toast::new(&format!(
-                                "Error applying preset: {}",
-                                e
-                            )));
-                        }
-                    }
-                }
+                });
             });
         }
 
@@ -654,7 +686,10 @@ impl KernelPowerPage {
         let turbo_switch_clone = turbo_switch.clone();
         let aspm_row_clone = aspm_row.clone();
 
-        persist_btn.connect_clicked(move |_| {
+        persist_btn.connect_clicked(move |btn| {
+            btn.set_sensitive(false);
+            let btn_c = btn.clone();
+            let toast_rc_c = toast_rc_persist.clone();
             let b_val = bore_switch_clone.is_active();
             let g_idx = gov_row_clone.selected() as usize;
             let g_val = available_govs.get(g_idx).cloned();
@@ -664,32 +699,41 @@ impl KernelPowerPage {
             let a_idx = aspm_row_clone.selected() as usize;
             let a_val = aspm_policies.get(a_idx).map(|s| s.to_string());
 
-            let res = run_privileged_helper(
-                Some(b_val),
-                g_val.as_deref(),
-                e_val.as_deref(),
-                Some(t_val),
-                a_val.as_deref(),
-                true,
-            );
+            let (tx, rx) = async_channel::bounded(1);
+            std::thread::spawn(move || {
+                let res = run_privileged_helper(
+                    Some(b_val),
+                    g_val.as_deref(),
+                    e_val.as_deref(),
+                    Some(t_val),
+                    a_val.as_deref(),
+                    true,
+                );
+                let _ = tx.send_blocking(res);
+            });
 
-            match res {
-                Ok(_) => {
-                    if let Some(ref overlay) = *toast_rc_persist {
-                        overlay.add_toast(Toast::new(
-                            "Kernel & power settings persisted successfully",
-                        ));
+            gtk4::glib::MainContext::default().spawn_local(async move {
+                if let Ok(res) = rx.recv().await {
+                    btn_c.set_sensitive(true);
+                    match res {
+                        Ok(_) => {
+                            if let Some(ref overlay) = *toast_rc_c {
+                                overlay.add_toast(Toast::new(
+                                    "Kernel & power settings persisted successfully",
+                                ));
+                            }
+                        }
+                        Err(e) => {
+                            if let Some(ref overlay) = *toast_rc_c {
+                                overlay.add_toast(Toast::new(&format!(
+                                    "Error persisting settings: {}",
+                                    e
+                                )));
+                            }
+                        }
                     }
                 }
-                Err(e) => {
-                    if let Some(ref overlay) = *toast_rc_persist {
-                        overlay.add_toast(Toast::new(&format!(
-                            "Error persisting settings: {}",
-                            e
-                        )));
-                    }
-                }
-            }
+            });
         });
 
         persist_row.add_suffix(&persist_btn);

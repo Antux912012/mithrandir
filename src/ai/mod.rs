@@ -4,6 +4,7 @@ pub mod local_servers;
 pub mod client;
 pub mod optimizer;
 pub mod elrond;
+pub mod manager;
 
 pub use safety::SafetyGuard;
 pub use agent_bridge::{LocalAgentBridge, LocalAgentStatus};
@@ -13,4 +14,7 @@ pub use optimizer::{AIOptimizerEngine, OptimizationRecommendation, OptimizationR
 pub use elrond::{
     ElrondComputeMode, ElrondEngineController, ElrondHardwareProbe, ElrondHardwareProbeResult,
     ElrondHardwareTier, ElrondOptimizer, ElrondVulkanDevice,
+};
+pub use manager::{
+    AiAgentRole, AiEngineManager, AiProfile, AiTaskRecord, AiTaskStatus, OrcaRuntimeStatus,
 };

@@ -119,42 +119,33 @@ impl AIClient {
     }
 
     fn run_curl_post(endpoint: &str, headers: &[(&str, &str)], body: &str) -> Result<std::process::Output, String> {
+        let lower = endpoint.trim().to_ascii_lowercase();
+        if !lower.starts_with("http://") && !lower.starts_with("https://") {
+            return Err("Rejected AI endpoint URL: only http:// and https:// schemes are allowed".to_string());
+        }
+
         let mut cfg_content = String::new();
         for (k, v) in headers {
             let escaped = v.replace('\\', "\\\\").replace('"', "\\\"");
             cfg_content.push_str(&format!("header = \"{}: {}\"\n", k, escaped));
         }
 
-        // Write secret headers to a 0600 temp file when running on host so keys stay out of /proc/pid/cmdline
-        let cfg_path = if !HostBridge::is_flatpak() {
-            let p = std::env::temp_dir().join(format!("mithrandir-curl-{}.cfg", std::process::id()));
-            #[cfg(unix)]
+        // Write secret headers to a unique 0600 temp file (O_CREAT | O_EXCL) when running on host
+        // so keys stay out of /proc/pid/cmdline and cannot collide or be symlink-hijacked.
+        let cfg_file = if !HostBridge::is_flatpak() {
+            match tempfile::Builder::new()
+                .prefix("mithrandir-curl-")
+                .suffix(".cfg")
+                .tempfile()
             {
-                use std::os::unix::fs::OpenOptionsExt;
-                if let Ok(mut f) = std::fs::OpenOptions::new()
-                    .create(true)
-                    .write(true)
-                    .truncate(true)
-                    .mode(0o600)
-                    .open(&p)
-                {
+                Ok(mut f) => {
                     if f.write_all(cfg_content.as_bytes()).is_ok() {
-                        Some(p)
+                        Some(f)
                     } else {
-                        let _ = std::fs::remove_file(&p);
                         None
                     }
-                } else {
-                    None
                 }
-            }
-            #[cfg(not(unix))]
-            {
-                if std::fs::write(&p, cfg_content.as_bytes()).is_ok() {
-                    Some(p)
-                } else {
-                    None
-                }
+                Err(_) => None,
             }
         } else {
             None
@@ -167,9 +158,9 @@ impl AIClient {
             "--max-time".to_string(),
             "45".to_string(),
         ];
-        if let Some(ref p) = cfg_path {
+        if let Some(ref f) = cfg_file {
             args.push("-K".to_string());
-            args.push(p.to_string_lossy().to_string());
+            args.push(f.path().to_string_lossy().to_string());
         } else {
             for (k, v) in headers {
                 args.push("-H".to_string());
@@ -186,25 +177,14 @@ impl AIClient {
         cmd.stdout(Stdio::piped());
         cmd.stderr(Stdio::piped());
 
-        let spawn_res = cmd.spawn();
-        let mut child = match spawn_res {
-            Ok(c) => c,
-            Err(e) => {
-                if let Some(ref p) = cfg_path {
-                    let _ = std::fs::remove_file(p);
-                }
-                return Err(format!("Failed to spawn curl: {}", e));
-            }
-        };
+        let mut child = cmd.spawn().map_err(|e| format!("Failed to spawn curl: {}", e))?;
 
         if let Some(mut stdin) = child.stdin.take() {
             let _ = stdin.write_all(body.as_bytes());
         }
 
         let output = child.wait_with_output();
-        if let Some(ref p) = cfg_path {
-            let _ = std::fs::remove_file(p);
-        }
+        drop(cfg_file);
         output.map_err(|e| format!("HTTP request failed: {}", e))
     }
 

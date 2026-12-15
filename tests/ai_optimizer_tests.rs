@@ -149,3 +149,45 @@ fn test_ai_optimizer_engine_heuristic_report() {
         assert!(rec.is_safe);
     }
 }
+
+#[test]
+fn test_ai_engine_manager_profiles_and_roles() {
+    use mithrandir::{AiAgentRole, AiEngineManager, AiProfile};
+
+    assert!(!AiAgentRole::GeneralAssistant.system_prompt().is_empty());
+    assert!(!AiAgentRole::SystemDiagnostics.system_prompt().is_empty());
+    assert!(!AiAgentRole::PerformanceTuner.system_prompt().is_empty());
+    assert!(!AiAgentRole::SecurityAuditor.system_prompt().is_empty());
+
+    let profiles = AiEngineManager::list_profiles();
+    assert!(!profiles.is_empty());
+
+    let tmp = tempfile::tempdir().unwrap();
+    let orig_home = std::env::var("HOME").ok();
+    std::env::set_var("HOME", tmp.path());
+
+    let custom = AiProfile {
+        id: "test-prof-1".to_string(),
+        name: "Test Orca Profile".to_string(),
+        provider: "ollama".to_string(),
+        base_url: "http://localhost:11434/v1".to_string(),
+        model: "llama3".to_string(),
+        api_key: String::new(),
+        system_prompt: String::new(),
+    };
+    let saved = AiEngineManager::save_profile(custom).unwrap();
+    assert!(saved.iter().any(|p| p.id == "test-prof-1"));
+
+    let selected = AiEngineManager::select_profile("test-prof-1").unwrap();
+    assert_eq!(selected.model, "llama3");
+
+    let after_del = AiEngineManager::delete_profile("test-prof-1").unwrap();
+    assert!(!after_del.iter().any(|p| p.id == "test-prof-1"));
+
+    let rt = AiEngineManager::detect_orca_runtime();
+    assert!(!rt.orca_status_summary.is_empty());
+
+    if let Some(h) = orig_home {
+        std::env::set_var("HOME", h);
+    }
+}

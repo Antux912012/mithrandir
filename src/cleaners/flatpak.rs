@@ -71,13 +71,28 @@ pub fn clean_flatpak_app_cache(app_dir: &Path) -> Result<(u64, usize), std::io::
         return Ok((0, 0));
     }
 
-    // Crucial safety assertions: ensure cache_dir is not aliased to config/data
-    assert_eq!(cache_dir.file_name().and_then(|n| n.to_str()), Some("cache"));
+    // Crucial safety checks: ensure cache_dir is not aliased to config/data
+    if cache_dir.file_name().and_then(|n| n.to_str()) != Some("cache") {
+        return Err(std::io::Error::new(
+            std::io::ErrorKind::InvalidData,
+            "Flatpak cache directory name mismatch",
+        ));
+    }
     if let (Ok(cfg_can), Ok(cache_can)) = (app_dir.join("config").canonicalize(), cache_dir.canonicalize()) {
-        assert_ne!(cfg_can, cache_can, "Security failure: cache directory points to config!");
+        if cfg_can == cache_can {
+            return Err(std::io::Error::new(
+                std::io::ErrorKind::PermissionDenied,
+                "Security failure: cache directory points to config",
+            ));
+        }
     }
     if let (Ok(data_can), Ok(cache_can)) = (app_dir.join("data").canonicalize(), cache_dir.canonicalize()) {
-        assert_ne!(data_can, cache_can, "Security failure: cache directory points to data!");
+        if data_can == cache_can {
+            return Err(std::io::Error::new(
+                std::io::ErrorKind::PermissionDenied,
+                "Security failure: cache directory points to data",
+            ));
+        }
     }
 
     let mut freed_bytes = 0u64;
@@ -264,9 +279,19 @@ pub fn clean_system_flatpak_caches() -> (u64, usize) {
     }
 
     if let Ok(entries) = fs::read_dir("/var/tmp") {
+        #[cfg(unix)]
+        let current_uid = unsafe { libc::geteuid() };
         for entry in entries.flatten() {
             let name = entry.file_name().to_string_lossy().to_string();
             if name.starts_with("flatpak-cache-") {
+                #[cfg(unix)]
+                {
+                    use std::os::unix::fs::MetadataExt;
+                    let Ok(meta) = entry.metadata() else { continue; };
+                    if meta.uid() != current_uid {
+                        continue;
+                    }
+                }
                 let p = entry.path();
                 for e in WalkDir::new(&p).contents_first(true).follow_links(false).into_iter().flatten() {
                     let sub = e.path();
@@ -292,8 +317,10 @@ pub fn clean_system_flatpak_caches() -> (u64, usize) {
 
 /// Helper that resolves default Flatpak cache directory: `~/.var/app`.
 pub fn get_default_var_app_dir() -> PathBuf {
-    let home = std::env::var("HOME").unwrap_or_else(|_| "/tmp".to_string());
-    PathBuf::from(home).join(".var/app")
+    match std::env::var("HOME") {
+        Ok(home) if !home.is_empty() => PathBuf::from(home).join(".var/app"),
+        _ => PathBuf::from("/nonexistent/.var/app"),
+    }
 }
 
 pub fn scan_default_flatpak_cache() -> (u64, usize) {
