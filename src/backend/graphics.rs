@@ -24,10 +24,11 @@ impl GraphicsManager {
         for path in &icd_paths {
             if let Ok(entries) = std::fs::read_dir(path) {
                 if entries.filter_map(Result::ok).any(|e| {
-                    e.path()
-                        .extension()
-                        .map(|ext| ext == "json")
-                        .unwrap_or(false)
+                    let p = e.path();
+                    let is_json = p.extension().is_some_and(|ext| ext == "json");
+                    let name = e.file_name().to_string_lossy().to_ascii_lowercase();
+                    // Ignore software/virtual Vulkan ICDs (Lavapipe, VirtIO)
+                    is_json && !name.contains("lvp_icd") && !name.contains("virtio_icd")
                 }) {
                     return true;
                 }
@@ -51,23 +52,9 @@ impl GraphicsManager {
         let opengl = Self::is_opengl_available();
         let dri = Path::new("/dev/dri").is_dir();
 
-        let mut card_name = "Unknown Graphics Device".to_string();
-        for card_idx in [0, 1] {
-            let vendor_path = format!("/sys/class/drm/card{}/device/vendor", card_idx);
-            if let Ok(vendor_str) = std::fs::read_to_string(&vendor_path) {
-                let v = vendor_str.trim().to_lowercase();
-                if v.contains("0x8086") {
-                    card_name = "Intel Graphics (Mesa)".to_string();
-                    break;
-                } else if v.contains("0x10de") {
-                    card_name = "NVIDIA GPU".to_string();
-                    break;
-                } else if v.contains("0x1002") {
-                    card_name = "AMD Radeon (Mesa)".to_string();
-                    break;
-                }
-            }
-        }
+        let card_name = crate::backend::monitor::SystemMonitor::get_gpu_info()
+            .map(|g| g.name)
+            .unwrap_or_else(|| "Unknown Graphics Device".to_string());
 
         let active_renderer = std::env::var("GSK_RENDERER").unwrap_or_else(|_| "auto".to_string());
 

@@ -525,33 +525,40 @@ impl DashboardPage {
                 let toast_overlay = toast_overlay.clone();
 
                 glib::timeout_add_local(Duration::from_millis(100), move || {
-                    if let Ok(res) = rx.try_recv() {
-                        btn.set_sensitive(true);
-                        btn.set_label("Boost Memory");
-                        is_boosting.store(false, Ordering::SeqCst);
+                    match rx.try_recv() {
+                        Ok(res) => {
+                            btn.set_sensitive(true);
+                            btn.set_label("Boost Memory");
+                            is_boosting.store(false, Ordering::SeqCst);
 
-                        if res.already_running {
-                            if let Some(ref overlay) = toast_overlay {
-                                overlay.add_toast(Toast::new("Smart Boost is already running."));
-                            }
-                        } else {
-                            let status = SmartBoostEngine::get_boost_status();
-                            ram_label.set_label(&format!("RAM Usage: {:.1}%", status.ram_percent));
-                            ram_bar.set_fraction((status.ram_percent / 100.0).clamp(0.0, 1.0));
-                            clutter_label.set_label(&format!("Temporary Files: {}", status.temp_size_str));
+                            if res.already_running {
+                                if let Some(ref overlay) = toast_overlay {
+                                    overlay.add_toast(Toast::new("Smart Boost is already running."));
+                                }
+                            } else {
+                                let status = SmartBoostEngine::get_boost_status();
+                                ram_label.set_label(&format!("RAM Usage: {:.1}%", status.ram_percent));
+                                ram_bar.set_fraction((status.ram_percent / 100.0).clamp(0.0, 1.0));
+                                clutter_label.set_label(&format!("Temporary Files: {}", status.temp_size_str));
 
-                            if let Some(ref overlay) = toast_overlay {
-                                let msg = format!(
-                                    "Boost Complete! Freed {:.1} MB RAM and {:.1} MB temporary files.",
-                                    res.ram_reclaimed_mb, res.disk_freed_mb
-                                );
-                                overlay.add_toast(Toast::new(&msg));
+                                if let Some(ref overlay) = toast_overlay {
+                                    let msg = format!(
+                                        "Boost Complete! Freed {:.1} MB RAM and {:.1} MB temporary files.",
+                                        res.ram_reclaimed_mb, res.disk_freed_mb
+                                    );
+                                    overlay.add_toast(Toast::new(&msg));
+                                }
                             }
+
+                            glib::ControlFlow::Break
                         }
-
-                        glib::ControlFlow::Break
-                    } else {
-                        glib::ControlFlow::Continue
+                        Err(std::sync::mpsc::TryRecvError::Disconnected) => {
+                            btn.set_sensitive(true);
+                            btn.set_label("Boost Memory");
+                            is_boosting.store(false, Ordering::SeqCst);
+                            glib::ControlFlow::Break
+                        }
+                        Err(std::sync::mpsc::TryRecvError::Empty) => glib::ControlFlow::Continue,
                     }
                 });
             });
@@ -559,16 +566,14 @@ impl DashboardPage {
 
         // Non-Blocking Background Telemetry Refresh Loop (Every 3 seconds when visible)
         {
-            let (tx, rx) = mpsc::channel::<TelemetrySnapshot>();
+            let (tx, rx) = async_channel::bounded::<TelemetrySnapshot>(1);
             let is_visible = Arc::new(AtomicBool::new(true));
             let is_visible_bg = is_visible.clone();
-            let is_visible_ui = is_visible.clone();
 
-            let ram_map_check = ram_label.clone();
-            glib::timeout_add_local(Duration::from_millis(500), move || {
-                is_visible_ui.store(ram_map_check.is_mapped(), Ordering::Relaxed);
-                glib::ControlFlow::Continue
-            });
+            let vis_on = is_visible.clone();
+            ram_label.connect_map(move |_| vis_on.store(true, Ordering::Relaxed));
+            let vis_off = is_visible.clone();
+            ram_label.connect_unmap(move |_| vis_off.store(false, Ordering::Relaxed));
 
             std::thread::spawn(move || {
                 let mut tick: u64 = 0;
@@ -616,15 +621,15 @@ impl DashboardPage {
                         boost_status,
                     };
 
-                    if tx.send(snapshot).is_err() {
+                    if tx.send_blocking(snapshot).is_err() {
                         break;
                     }
                     std::thread::sleep(Duration::from_secs(3));
                 }
             });
 
-            glib::timeout_add_local(Duration::from_millis(300), move || {
-                while let Ok(snap) = rx.try_recv() {
+            glib::MainContext::default().spawn_local(async move {
+                while let Ok(snap) = rx.recv().await {
                     // 1. Update Smart Boost Banner
                     ram_label.set_label(&format!("RAM Usage: {:.1}%", snap.boost_status.ram_percent));
                     ram_bar.set_fraction((snap.boost_status.ram_percent / 100.0).clamp(0.0, 1.0));
@@ -731,7 +736,6 @@ impl DashboardPage {
                     // 9. Update System Uptime Row
                     uptime_row.set_subtitle(&snap.summary.uptime_str);
                 }
-                glib::ControlFlow::Continue
             });
         }
 

@@ -62,13 +62,30 @@ fn parse_kb_line(line: &str) -> u64 {
 }
 
 pub fn deduce_memory_specs(cpu_model: &str) -> (String, String, String, String) {
-    let lower = cpu_model.to_lowercase();
+    let lower = cpu_model
+        .to_lowercase()
+        .replace("(tm)", "")
+        .replace("(r)", "");
+    let intel_sku: Option<u32> = ["i3-", "i5-", "i7-", "i9-"]
+        .iter()
+        .find_map(|prefix| {
+            lower.split(prefix).nth(1).map(|rest| {
+                rest.chars()
+                    .take_while(|c| c.is_ascii_digit())
+                    .collect::<String>()
+            })
+        })
+        .and_then(|digits| digits.parse::<u32>().ok());
+
     if lower.contains("12th")
         || lower.contains("13th")
         || lower.contains("14th")
+        || lower.contains("15th")
         || lower.contains("core ultra")
         || lower.contains("ryzen 7000")
         || lower.contains("ryzen 8000")
+        || lower.contains("ryzen 9000")
+        || intel_sku.is_some_and(|s| s >= 12000)
     {
         (
             "DDR5".into(),
@@ -76,7 +93,21 @@ pub fn deduce_memory_specs(cpu_model: &str) -> (String, String, String, String) 
             "262-pin SO-DIMM (1.1V)".into(),
             "Up to 64 GB (2x 32 GB)".into(),
         )
-    } else if lower.contains("i3-") || lower.contains("i5-") || lower.contains("i7-") || lower.contains("ryzen") {
+    } else if intel_sku.is_some_and(|s| (2000..6000).contains(&s)) {
+        // Intel 2nd–5th Gen (Sandy Bridge / Ivy Bridge / Haswell 4th Gen / Broadwell)
+        (
+            "DDR3 / DDR3L".into(),
+            "1333 MHz / 1600 MHz".into(),
+            "204-pin SO-DIMM (1.35V / 1.5V)".into(),
+            "Up to 16 GB / 32 GB (2x 8 GB / 2x 16 GB)".into(),
+        )
+    } else if intel_sku.is_some()
+        || lower.contains("i3-")
+        || lower.contains("i5-")
+        || lower.contains("i7-")
+        || lower.contains("i9-")
+        || lower.contains("ryzen")
+    {
         (
             "DDR4".into(),
             "2133 MHz / 2400 MHz / 2666 MHz / 3200 MHz".into(),
@@ -90,5 +121,23 @@ pub fn deduce_memory_specs(cpu_model: &str) -> (String, String, String, String) 
             "260-pin SO-DIMM".into(),
             "Up to 32 GB".into(),
         )
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::deduce_memory_specs;
+
+    #[test]
+    fn deduces_haswell_ddr3_and_core_ultra_ddr5() {
+        let (haswell_type, _, haswell_form, _) =
+            deduce_memory_specs("Intel(R) Core(TM) i7-4770HQ CPU @ 2.20GHz");
+        assert!(haswell_type.contains("DDR3"));
+        assert!(haswell_form.contains("204-pin"));
+
+        let (ultra_type, _, ultra_form, _) =
+            deduce_memory_specs("Intel(R) Core(TM) Ultra 7 155H");
+        assert_eq!(ultra_type, "DDR5");
+        assert!(ultra_form.contains("262-pin"));
     }
 }

@@ -420,26 +420,27 @@ impl KernelPowerPage {
         cpu_group.add(&gov_row);
 
         // EPP (Energy Performance Preference)
+        let epp_supported = crate::power::profiles::is_epp_supported();
         let mut available_epp = get_available_epp();
         if available_epp.is_empty() {
-            available_epp = vec![
-                "power".to_string(),
-                "balance_power".to_string(),
-                "balance_performance".to_string(),
-                "performance".to_string(),
-            ];
+            available_epp = vec!["Unavailable".to_string()];
         }
-        let cur_epp = get_current_epp().unwrap_or_else(|| "balance_performance".to_string());
+        let cur_epp = get_current_epp().unwrap_or_else(|| "Unavailable".to_string());
         let cur_epp_idx = available_epp.iter().position(|e| e == &cur_epp).unwrap_or(0) as u32;
 
         let epp_model =
             StringList::new(&available_epp.iter().map(|s| s.as_str()).collect::<Vec<_>>());
         let epp_row = ComboRow::builder()
             .title("Energy Performance Preference (EPP)")
-            .subtitle("CPU hardware energy bias preference (Intel HWP / AMD CPPC)")
+            .subtitle(if epp_supported {
+                "CPU hardware energy bias preference (Intel HWP / AMD CPPC)"
+            } else {
+                "Not supported on this CPU (requires Intel Skylake+ HWP or AMD CPPC)"
+            })
             .use_markup(false)
             .model(&epp_model)
             .selected(cur_epp_idx)
+            .sensitive(epp_supported)
             .build();
         epp_row.add_prefix(&Image::from_icon_name("power-profile-balanced-symbolic"));
 

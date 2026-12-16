@@ -169,12 +169,12 @@ impl GamingOptimizer {
                 max_map = enable;
                 Self::write_gaming_sysctl(max_map, split_lock, nmi_off)?;
                 if !enable {
-                    let _ = HostBridge::run_privileged(&["sysctl", "-w", "vm.max_map_count=65530"]);
+                    let _ = HostBridge::run_privileged(&["sysctl", "-w", "vm.max_map_count=1048576"]);
                 }
                 Ok(if enable {
                     "vm.max_map_count set to 2147483642"
                 } else {
-                    "vm.max_map_count restored to default (65530)"
+                    "vm.max_map_count restored to modern distro default (1048576)"
                 }
                 .to_string())
             }

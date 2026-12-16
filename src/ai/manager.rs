@@ -1,5 +1,6 @@
 use std::fs;
-use std::path::PathBuf;
+use std::io::Read;
+use std::path::{Path, PathBuf};
 use std::sync::{Mutex, OnceLock};
 use std::time::{Instant, SystemTime, UNIX_EPOCH};
 
@@ -254,17 +255,56 @@ impl AiEngineManager {
         format!("{}-{}", slug.trim_matches('-'), ts)
     }
 
-    /// Probes Orca CLI (`orca.dev`) availability and managed accounts/runtime status.
-    pub fn detect_orca_runtime() -> OrcaRuntimeStatus {
-        let orca_path = HostBridge::which("orca").or_else(|| {
-            let home = std::env::var("HOME").ok()?;
-            let candidate = PathBuf::from(home).join(".config/orca/linux-orca-cli-shim/orca");
-            if candidate.exists() {
-                Some(candidate.to_string_lossy().to_string())
-            } else {
-                None
+    /// Returns `true` if `path` points to the GNOME Screen Reader (`/usr/bin/orca`)
+    /// rather than the Orca AI CLI (`orca.dev` / `orca-ide`).
+    /// Executing the GNOME Screen Reader with `status` or `account list` launches
+    /// the desktop screen reader on startup.
+    pub fn is_gnome_screen_reader(path: &Path) -> bool {
+        let canonical = fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf());
+        if canonical == Path::new("/usr/bin/orca") || canonical == Path::new("/bin/orca") {
+            return true;
+        }
+        if let Ok(mut file) = fs::File::open(&canonical) {
+            let mut buf = [0u8; 1024];
+            if let Ok(n) = file.read(&mut buf) {
+                let header = String::from_utf8_lossy(&buf[..n]);
+                let lower = header.to_ascii_lowercase();
+                if lower.starts_with("#!")
+                    && lower.contains("python")
+                    && (lower.contains("the orca team")
+                        || lower.contains("starting orca")
+                        || lower.contains("orca_state")
+                        || lower.contains("pyatspi"))
+                {
+                    return true;
+                }
             }
-        });
+        }
+        false
+    }
+
+    /// Probes Orca CLI (`orca.dev` / `orca-ide`) availability and managed accounts/runtime status.
+    pub fn detect_orca_runtime() -> OrcaRuntimeStatus {
+        let shim_candidate = std::env::var("HOME")
+            .ok()
+            .map(|home| PathBuf::from(home).join(".config/orca/linux-orca-cli-shim/orca"))
+            .filter(|p| p.exists() && !Self::is_gnome_screen_reader(p))
+            .map(|p| p.to_string_lossy().to_string());
+
+        let orca_path = shim_candidate
+            .or_else(|| HostBridge::which("orca-ide"))
+            .or_else(|| {
+                let opt_bin = Path::new("/opt/Orca/resources/bin/orca-ide");
+                if opt_bin.exists() {
+                    Some(opt_bin.to_string_lossy().to_string())
+                } else {
+                    None
+                }
+            })
+            .or_else(|| {
+                HostBridge::which("orca")
+                    .filter(|p| !Self::is_gnome_screen_reader(Path::new(p)))
+            });
 
         let mut status_summary = "Built-in Mithrandir AI Orchestrator active".to_string();
         let mut accounts_count = Self::list_profiles().len();
@@ -376,5 +416,35 @@ impl AiEngineManager {
         }
 
         res
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::io::Write;
+
+    #[test]
+    fn detects_gnome_screen_reader_and_allows_orca_cli_shim() {
+        let dir = tempfile::tempdir().expect("tempdir");
+
+        let screen_reader = dir.path().join("orca-sr");
+        {
+            let mut f = fs::File::create(&screen_reader).expect("create sr");
+            writeln!(
+                f,
+                "#!/usr/bin/python3\n# Orca\n# Copyright 2010-2012 The Orca Team\n\"\"\"The main entry point for starting Orca.\"\"\""
+            )
+            .expect("write sr");
+        }
+        assert!(AiEngineManager::is_gnome_screen_reader(&screen_reader));
+
+        let cli_shim = dir.path().join("orca-cli");
+        {
+            let mut f = fs::File::create(&cli_shim).expect("create shim");
+            writeln!(f, "#!/usr/bin/env bash\nexec '/opt/Orca/resources/bin/orca-ide' \"$@\"")
+                .expect("write shim");
+        }
+        assert!(!AiEngineManager::is_gnome_screen_reader(&cli_shim));
     }
 }

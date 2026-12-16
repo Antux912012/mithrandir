@@ -185,12 +185,14 @@ impl ProcessesPage {
                 let populate_inner = populate_list.clone();
 
                 glib::timeout_add_local(std::time::Duration::from_millis(100), move || {
-                    if let Ok(procs) = rx.try_recv() {
-                        *all_procs_inner.borrow_mut() = procs;
-                        populate_inner();
-                        glib::ControlFlow::Break
-                    } else {
-                        glib::ControlFlow::Continue
+                    match rx.try_recv() {
+                        Ok(procs) => {
+                            *all_procs_inner.borrow_mut() = procs;
+                            populate_inner();
+                            glib::ControlFlow::Break
+                        }
+                        Err(std::sync::mpsc::TryRecvError::Disconnected) => glib::ControlFlow::Break,
+                        Err(std::sync::mpsc::TryRecvError::Empty) => glib::ControlFlow::Continue,
                     }
                 });
             }

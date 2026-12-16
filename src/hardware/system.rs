@@ -20,10 +20,27 @@ pub struct SystemInfo {
 
 impl SystemInfo {
     pub fn collect() -> Self {
-        let vendor = read_sysfs_string("/sys/class/dmi/id/sys_vendor").unwrap_or_else(|| "Unknown Vendor".into());
-        let product_name = read_sysfs_string("/sys/class/dmi/id/product_name").unwrap_or_else(|| "Unknown Model".into());
+        let dt_model = fs::read_to_string(resolve_sys_path("/proc/device-tree/model"))
+            .ok()
+            .map(|s| s.trim_matches('\0').trim().to_string())
+            .filter(|s| !s.is_empty());
+
+        let vendor = read_sysfs_string("/sys/class/dmi/id/sys_vendor").unwrap_or_else(|| {
+            if dt_model.as_deref().is_some_and(|m| m.contains("Raspberry Pi")) {
+                "Raspberry Pi Foundation".into()
+            } else if dt_model.as_deref().is_some_and(|m| m.contains("Apple")) {
+                "Apple Inc.".into()
+            } else {
+                "Unknown Vendor".into()
+            }
+        });
+        let product_name = read_sysfs_string("/sys/class/dmi/id/product_name")
+            .or_else(|| dt_model.clone())
+            .unwrap_or_else(|| "Unknown Model".into());
         let product_version = read_sysfs_string("/sys/class/dmi/id/product_version").unwrap_or_else(|| "Standard".into());
-        let bios_vendor = read_sysfs_string("/sys/class/dmi/id/bios_vendor").unwrap_or_else(|| "Unknown Vendor".into());
+        let bios_vendor = read_sysfs_string("/sys/class/dmi/id/bios_vendor").unwrap_or_else(|| {
+            if dt_model.is_some() { "Device Tree (DTB)".into() } else { "Unknown Vendor".into() }
+        });
         let bios_version = read_sysfs_string("/sys/class/dmi/id/bios_version").unwrap_or_else(|| "Unknown BIOS".into());
         let bios_date = read_sysfs_string("/sys/class/dmi/id/bios_date").unwrap_or_else(|| "Unknown Date".into());
         let ec_firmware_release = read_sysfs_string("/sys/class/dmi/id/ec_firmware_release").unwrap_or_else(|| "Not reported".into());
@@ -34,7 +51,9 @@ impl SystemInfo {
             || bios_vendor.to_lowercase().contains("mrchromebox")
             || bios_vendor.to_lowercase().contains("libreboot")
             || bios_version.to_lowercase().contains("coreboot");
-        let board_name = read_sysfs_string("/sys/class/dmi/id/board_name").unwrap_or_else(|| "Unknown Board".into());
+        let board_name = read_sysfs_string("/sys/class/dmi/id/board_name")
+            .or(dt_model)
+            .unwrap_or_else(|| "Unknown Board".into());
         let raw_chassis = read_sysfs_string("/sys/class/dmi/id/chassis_type").unwrap_or_else(|| "3".into());
         let chassis_type = decode_chassis_type(&raw_chassis);
 

@@ -71,13 +71,14 @@ impl KernelManager {
                         || Path::new(&format!("/boot/initramfs-{}.img", ver.split('-').next().unwrap_or(ver))).exists();
                     let package_name = Self::resolve_owning_package(&vmlinuz_path);
                     let is_cachyos = ver.to_lowercase().contains("cachyos");
+                    let is_running = Self::is_kernel_running(ver, &vmlinuz_path, &running);
 
                     kernels.push(InstalledKernel {
                         version: ver.to_string(),
                         vmlinuz_path,
                         package_name,
                         has_initramfs,
-                        is_running: ver == running,
+                        is_running,
                         is_cachyos,
                     });
                 }
@@ -119,6 +120,33 @@ impl KernelManager {
         None
     }
 
+    fn is_kernel_running(ver: &str, vmlinuz_path: &str, running: &str) -> bool {
+        if ver == running {
+            return true;
+        }
+        // Arch / CachyOS / Manjaro name images /boot/vmlinuz-<pkgbase> (e.g. vmlinuz-linux-cachyos)
+        // while `uname -r` is <version>-<pkgbase>. Check /usr/lib/modules/<running>/pkgbase.
+        for base in ["/usr/lib/modules", "/lib/modules"] {
+            let pkgbase_path = format!("{}/{}/pkgbase", base, running);
+            if let Ok(pkgbase) = fs::read_to_string(&pkgbase_path) {
+                if pkgbase.trim() == ver {
+                    return true;
+                }
+            }
+            let mod_vmlinuz = format!("{}/{}/vmlinuz", base, running);
+            if let (Ok(meta_boot), Ok(meta_mod)) = (fs::metadata(vmlinuz_path), fs::metadata(&mod_vmlinuz)) {
+                if meta_boot.len() > 0 && meta_boot.len() == meta_mod.len() {
+                    if let (Ok(b1), Ok(b2)) = (fs::read(vmlinuz_path), fs::read(&mod_vmlinuz)) {
+                        if b1 == b2 {
+                            return true;
+                        }
+                    }
+                }
+            }
+        }
+        false
+    }
+
     fn is_valid_pkg_name(name: &str) -> bool {
         !name.is_empty()
             && !name.starts_with('-')
@@ -131,6 +159,10 @@ impl KernelManager {
     pub fn remove_kernel(kernel: &InstalledKernel) -> Result<String, String> {
         if kernel.is_running {
             return Err(format!("Refusing to remove the currently running kernel ({})", kernel.version));
+        }
+        let installed = Self::list_installed_kernels();
+        if installed.len() <= 1 && installed.iter().any(|k| k.version == kernel.version) {
+            return Err("Refusing to remove the only installed kernel on the system".to_string());
         }
 
         let distro = DistroDetector::detect();

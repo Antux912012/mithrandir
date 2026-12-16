@@ -10,7 +10,7 @@
 </p>
 
 <p align="center">
-  <a href="#-installation"><img src="https://img.shields.io/badge/version-1.6.0-brightgreen.svg" alt="Version" /></a>
+  <a href="#-installation"><img src="https://img.shields.io/badge/version-1.7.0-brightgreen.svg" alt="Version" /></a>
   <a href="https://www.gnu.org/licenses/gpl-3.0"><img src="https://img.shields.io/badge/License-GPL--3.0--or--later-blue.svg" alt="License: GPL-3.0-or-later" /></a>
   <a href="https://gtk.org/"><img src="https://img.shields.io/badge/GUI-GTK%204%20%7C%20Libadwaita-brightgreen.svg" alt="GTK4 & Libadwaita" /></a>
   <a href="https://www.rust-lang.org/"><img src="https://img.shields.io/badge/Rust-1.80%2B-informational.svg" alt="Rust 1.80+" /></a>
@@ -29,14 +29,12 @@
 **Mithrandir** is a blazing-fast, native system optimizer, deep cleaner, telemetry monitor, BORE kernel scheduler controller, and hardware power optimizer written in **Rust** with **GTK4** and **Libadwaita**, engineered for instant startup, minimal memory footprint, and robust multi-distribution compatibility.
 
 > [!NOTE]
-> **What's New in v1.4.2:**
-> - 🧠 **Elrond AI + Vulkan `llama.cpp`**: Integrated Elrond AI branding/icons and hardware-tiered `llama-server` orchestration with Vulkan GPU detection and automatic CPU fallback.
-> - 🎮 **Gaming Optimization Tab**: Selectable tweaks for `PowerPreset::Gaming`, SteamOS `vm.max_map_count=2147483642`, `kernel.split_lock_mitigate=0`, `kernel.nmi_watchdog=0`, `gamemoded`, and 12 GB Mesa/NVIDIA shader caches.
-> - 🔄 **Firmware & UEFI (`fwupd`) Tab**: LVFS metadata refresh, firmware update installation, device inspection, and **Restart to BIOS / UEFI Setup** (`systemctl reboot --firmware-setup`).
-> - 🧩 **Kernel & DKMS Management**: Installed kernel inspection, safe old-kernel removal (refusing active kernel), active LSM/AppArmor/SquashFS readiness, and `dkms autoinstall`.
-> - 🖥️ **Desktop & Distro Tuning**: Dedicated optimizations for **GNOME**, **KDE Plasma**, and **Ubuntu / Ubuntu-like** distributions.
-> - 📦 **Unified Dev & Container Package Management**: Consistent listing and removal for Native (`apt`/`dnf`/`pacman`), Flatpak, Snap, `pip`, `uv` tools, Conda environments, global `npm`, and Podman/Docker images.
-> - ⚡ **Cross-Device Performance & Initial ARM64 Support**: Asynchronous UI probing for instant startup on older CPUs (e.g., Intel 4th gen Haswell) and initial `aarch64`/`arm64` hardware/packaging support.
+> **What's New in v1.7.0:**
+> - 🔇 **Startup Screen Reader Fix**: Fixed `detect_orca_runtime()` accidentally invoking `/usr/bin/orca` (GNOME Screen Reader) instead of the Orca AI CLI shim (`orca-ide`).
+> - 💻 **Intel 4th Gen (Haswell) → Core Ultra Consistency**: Added Intel `xe` GPU frequency load telemetry, `i915` `gt_act_freq_mhz` probing, Haswell `DDR3/DDR3L` & pre-HWP EPP handling, Core Ultra `(TM)` memory detection, and `Package id 0` single-file thermal polling.
+> - 🔥 **AMD, ZRAM & MGLRU Tuning**: Added Ryzen X3D 3D V-Cache switching (`amd_x3d_mode`), `amdgpu` VRAM telemetry, distro-agnostic **ZRAM-aware VM tuning**, and **Multi-Gen LRU (MGLRU)** support.
+> - 🧪 **Experimental ARM64 (`aarch64`) Optimizations**: Added experimental ARM64 GPU `devfreq` performance & PSCI `cpuidle` low-latency toggles, `schedutil` Battery scaling, Device Tree board/CPU identification, and SoC GPU (`panfrost`, `panthor`, `asahi`, `msm`, `v3d`, `tegra`) detection.
+> - 🛡️ **System Safety & Distro-Agnostic Hardening**: Added Arch/CachyOS `pkgbase` running-kernel protection, NetworkManager `pkexec` & Mutter experimental-feature preservation fixes, event-driven dashboard telemetry (`async_channel` + `connect_map`), and `zypper` / `apk` support.
 
 ---
 

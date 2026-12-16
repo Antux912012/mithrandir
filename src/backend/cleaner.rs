@@ -115,6 +115,8 @@ impl CleanerEngine {
         "/var/cache/dnf",
         "/var/cache/apt/archives",
         "/var/cache/pacman/pkg",
+        "/var/cache/zypp",
+        "/var/cache/apk",
     ];
 
     pub fn get_category_definitions() -> Vec<CleanCategory> {
@@ -420,11 +422,20 @@ impl CleanerEngine {
                     .filter(|p| p.exists())
                     .collect();
                 let (before_b, before_c) = Self::sum_dirs(&pkg_dirs);
-                let (code, _, stderr) = HostBridge::run_privileged(&[
-                    "sh",
-                    "-c",
-                    "apt-get clean 2>/dev/null || dnf clean all 2>/dev/null || pacman -Scc --noconfirm 2>/dev/null",
-                ])?;
+                let cmd: &[&str] = if HostBridge::which("apt-get").is_some() {
+                    &["apt-get", "clean"]
+                } else if HostBridge::which("dnf").is_some() {
+                    &["dnf", "clean", "all"]
+                } else if HostBridge::which("pacman").is_some() {
+                    &["pacman", "-Sc", "--noconfirm"]
+                } else if HostBridge::which("zypper").is_some() {
+                    &["zypper", "clean", "--all"]
+                } else if HostBridge::which("apk").is_some() {
+                    &["apk", "cache", "clean"]
+                } else {
+                    return Err("No supported package manager cache cleaner found".to_string());
+                };
+                let (code, _, stderr) = HostBridge::run_privileged(cmd)?;
                 if code != 0 {
                     return Err(format!("Package cache cleanup cancelled or failed (code {}): {}", code, stderr.trim()));
                 }

@@ -86,31 +86,20 @@ impl DesktopOptimizer {
         }
     }
 
+    fn which_any(cmds: &[&'static str]) -> Option<&'static str> {
+        cmds.iter().copied().find(|cmd| HostBridge::which(cmd).is_some())
+    }
+
     fn find_kwriteconfig() -> Option<&'static str> {
-        for cmd in ["kwriteconfig6", "kwriteconfig5"] {
-            if let Ok((0, _, _)) = HostBridge::run_command("which", &[cmd]) {
-                return Some(cmd);
-            }
-        }
-        None
+        Self::which_any(&["kwriteconfig6", "kwriteconfig5"])
     }
 
     fn find_kreadconfig() -> Option<&'static str> {
-        for cmd in ["kreadconfig6", "kreadconfig5"] {
-            if let Ok((0, _, _)) = HostBridge::run_command("which", &[cmd]) {
-                return Some(cmd);
-            }
-        }
-        None
+        Self::which_any(&["kreadconfig6", "kreadconfig5"])
     }
 
     fn find_balooctl() -> Option<&'static str> {
-        for cmd in ["balooctl6", "balooctl"] {
-            if let Ok((0, _, _)) = HostBridge::run_command("which", &[cmd]) {
-                return Some(cmd);
-            }
-        }
-        None
+        Self::which_any(&["balooctl6", "balooctl"])
     }
 
     fn kread(file: &str, group: &str, key: &str) -> Option<String> {
@@ -166,7 +155,25 @@ impl DesktopOptimizer {
         let ubuntu_snap_ret = HostBridge::run_command("snap", &["get", "system", "refresh.retain"])
             .ok()
             .is_some_and(|(c, out, _)| c == 0 && out.trim() == "2");
-        let ubuntu_sysctl = Path::new("/etc/sysctl.d/99-mithrandir-ubuntu.conf").is_file();
+        let has_zram = Path::new("/sys/block/zram0").exists();
+        let zram_vm_applied = Path::new("/etc/sysctl.d/99-mithrandir-vm.conf").is_file();
+        let mglru_path = Path::new("/sys/kernel/mm/lru_gen/enabled");
+        let mglru_supported = mglru_path.exists();
+        let mglru_enabled = std::fs::read_to_string(mglru_path)
+            .ok()
+            .is_some_and(|v| {
+                let t = v.trim();
+                t != "0" && t != "0x0000" && !t.eq_ignore_ascii_case("n")
+            });
+        let is_arm64 = cfg!(target_arch = "aarch64");
+        let arm64_devfreq_supported = is_arm64 && Self::find_arm64_gpu_devfreq().is_some();
+        let arm64_devfreq_applied = Self::find_arm64_gpu_devfreq()
+            .and_then(|p| std::fs::read_to_string(p.join("governor")).ok())
+            .is_some_and(|g| g.trim() == "performance");
+        let arm64_cpuidle_supported = is_arm64 && Path::new("/sys/devices/system/cpu/cpu0/cpuidle/state1/disable").exists();
+        let arm64_cpuidle_applied = std::fs::read_to_string("/sys/devices/system/cpu/cpu0/cpuidle/state1/disable")
+            .ok()
+            .is_some_and(|v| v.trim() == "1");
 
         vec![
             OptimizationItem {
@@ -258,14 +265,69 @@ impl DesktopOptimizer {
                 applicable: is_ubuntu,
             },
             OptimizationItem {
-                id: "ubuntu_desktop_sysctl".to_string(),
-                category: "ubuntu".to_string(),
-                title: "Desktop VM Tuning (Swappiness=10, VFS Cache=50)".to_string(),
-                subtitle: "Writes /etc/sysctl.d/99-mithrandir-ubuntu.conf for snappier desktop responsiveness".to_string(),
-                is_applied: ubuntu_sysctl,
-                applicable: is_ubuntu,
+                id: "zram_smart_vm".to_string(),
+                category: "kernel".to_string(),
+                title: if has_zram {
+                    "ZRAM-Aware VM Tuning (Swappiness=100, Page-Cluster=0)".to_string()
+                } else {
+                    "Distro-Agnostic Desktop VM Tuning (Swappiness=10, VFS Cache=50)".to_string()
+                },
+                subtitle: if has_zram {
+                    "Active /sys/block/zram0 detected — optimizes swap compression and page-cluster in 99-mithrandir-vm.conf".to_string()
+                } else {
+                    "No ZRAM detected — biases kernel to retain filesystem cache in RAM via 99-mithrandir-vm.conf".to_string()
+                },
+                is_applied: zram_vm_applied,
+                applicable: true,
+            },
+            OptimizationItem {
+                id: "enable_mglru".to_string(),
+                category: "kernel".to_string(),
+                title: "Multi-Gen LRU (MGLRU) Page Reclaim".to_string(),
+                subtitle: "Enables /sys/kernel/mm/lru_gen/enabled (0x0007) for smoother memory pressure handling".to_string(),
+                is_applied: mglru_enabled,
+                applicable: mglru_supported,
+            },
+            OptimizationItem {
+                id: "arm64_devfreq_perf".to_string(),
+                category: "kernel".to_string(),
+                title: "[Experimental] ARM64 GPU Devfreq Performance Governor".to_string(),
+                subtitle: "Sets SoC GPU devfreq governor to performance (restores simple_ondemand when disabled)".to_string(),
+                is_applied: arm64_devfreq_applied,
+                applicable: arm64_devfreq_supported,
+            },
+            OptimizationItem {
+                id: "arm64_cpuidle_low_latency".to_string(),
+                category: "kernel".to_string(),
+                title: "[Experimental] ARM64 PSCI Deep-Idle Bypass (Low Latency)".to_string(),
+                subtitle: "Disables deep PSCI cpuidle states (> state0) on ARM64 to reduce wakeup jitter".to_string(),
+                is_applied: arm64_cpuidle_applied,
+                applicable: arm64_cpuidle_supported,
             },
         ]
+    }
+
+    fn find_arm64_gpu_devfreq() -> Option<std::path::PathBuf> {
+        let dir = Path::new("/sys/class/devfreq");
+        if let Ok(entries) = std::fs::read_dir(dir) {
+            for entry in entries.flatten() {
+                let name = entry.file_name().to_string_lossy().to_ascii_lowercase();
+                if name.contains("gpu")
+                    || name.contains("mali")
+                    || name.contains("panfrost")
+                    || name.contains("panthor")
+                    || name.contains("adreno")
+                    || name.contains("v3d")
+                    || name.contains("agx")
+                {
+                    let p = entry.path();
+                    if p.join("governor").exists() {
+                        return Some(p);
+                    }
+                }
+            }
+        }
+        None
     }
 
     pub fn set_optimization(id: &str, enable: bool) -> Result<String, String> {
@@ -282,13 +344,32 @@ impl DesktopOptimizer {
                 Ok(if enable { "Tracker3 indexing throttled" } else { "Tracker3 indexing restored" }.to_string())
             }
             "gnome_fractional_scaling" => {
-                let val = if enable {
-                    "['scale-monitor-framebuffer', 'xwayland-native-scaling']"
+                let current = Self::gsettings_get("org.gnome.mutter", "experimental-features")
+                    .unwrap_or_default();
+                let mut features: Vec<String> = current
+                    .trim_matches(|c| c == '[' || c == ']' || c == ' ')
+                    .split(',')
+                    .map(|s| s.trim().trim_matches('\'').to_string())
+                    .filter(|s| !s.is_empty() && !s.starts_with("@as"))
+                    .collect();
+                let scaling_keys = ["scale-monitor-framebuffer", "xwayland-native-scaling"];
+                if enable {
+                    for k in scaling_keys {
+                        if !features.iter().any(|f| f == k) {
+                            features.push(k.to_string());
+                        }
+                    }
                 } else {
-                    "[]"
+                    features.retain(|f| !scaling_keys.contains(&f.as_str()));
+                }
+                let formatted = if features.is_empty() {
+                    "@as []".to_string()
+                } else {
+                    let quoted: Vec<String> = features.iter().map(|f| format!("'{}'", f)).collect();
+                    format!("[{}]", quoted.join(", "))
                 };
-                Self::gsettings_set("org.gnome.mutter", "experimental-features", val)?;
-                Ok(if enable { "Fractional scaling enabled" } else { "Fractional scaling reset" }.to_string())
+                Self::gsettings_set("org.gnome.mutter", "experimental-features", &formatted)?;
+                Ok(if enable { "Fractional scaling enabled" } else { "Fractional scaling disabled (other features preserved)" }.to_string())
             }
             "gnome_software_bg" => {
                 Self::gsettings_set("org.gnome.software", "download-updates", if enable { "false" } else { "true" })?;
@@ -351,17 +432,79 @@ impl DesktopOptimizer {
                     Err(format!("snap set failed: {}", err.trim()))
                 }
             }
-            "ubuntu_desktop_sysctl" => {
-                let cmd = if enable {
-                    "printf 'vm.swappiness=10\\nvm.vfs_cache_pressure=50\\n' > /etc/sysctl.d/99-mithrandir-ubuntu.conf && sysctl --system >/dev/null"
+            "zram_smart_vm" => {
+                let has_zram = Path::new("/sys/block/zram0").exists();
+                if enable {
+                    let content = if has_zram {
+                        "vm.swappiness=100\nvm.page-cluster=0\n"
+                    } else {
+                        "vm.swappiness=10\nvm.vfs_cache_pressure=50\n"
+                    };
+                    let (code, _, err) = HostBridge::run_privileged_with_stdin(
+                        &["tee", "/etc/sysctl.d/99-mithrandir-vm.conf"],
+                        content,
+                    )?;
+                    if code != 0 {
+                        return Err(format!("Failed to write 99-mithrandir-vm.conf: {}", err.trim()));
+                    }
+                    let _ = HostBridge::run_privileged(&["sysctl", "-p", "/etc/sysctl.d/99-mithrandir-vm.conf"]);
+                    Ok(if has_zram {
+                        "ZRAM-aware VM tuning applied (swappiness=100, page-cluster=0)".to_string()
+                    } else {
+                        "Desktop VM tuning applied (swappiness=10, vfs_cache_pressure=50)".to_string()
+                    })
                 } else {
-                    "rm -f /etc/sysctl.d/99-mithrandir-ubuntu.conf && sysctl --system >/dev/null"
-                };
-                let (code, _, err) = HostBridge::run_privileged(&["sh", "-c", cmd])?;
+                    let (code, _, err) = HostBridge::run_privileged(&["rm", "-f", "/etc/sysctl.d/99-mithrandir-vm.conf"])?;
+                    if code != 0 {
+                        return Err(format!("Failed to remove 99-mithrandir-vm.conf: {}", err.trim()));
+                    }
+                    Ok("ZRAM/Desktop VM tuning config removed".to_string())
+                }
+            }
+            "enable_mglru" => {
+                let path = "/sys/kernel/mm/lru_gen/enabled";
+                if !Path::new(path).exists() {
+                    return Err("MGLRU (/sys/kernel/mm/lru_gen/enabled) not supported by this kernel".to_string());
+                }
+                let val = if enable { "0x0007\n" } else { "0x0000\n" };
+                let (code, _, err) = HostBridge::run_privileged_with_stdin(&["tee", path], val)?;
                 if code == 0 {
-                    Ok(if enable { "Desktop sysctl tuning applied" } else { "Desktop sysctl tuning removed" }.to_string())
+                    Ok(if enable { "MGLRU enabled (0x0007)" } else { "MGLRU disabled" }.to_string())
                 } else {
-                    Err(format!("sysctl tuning failed: {}", err.trim()))
+                    Err(format!("Failed to toggle MGLRU: {}", err.trim()))
+                }
+            }
+            "arm64_devfreq_perf" => {
+                let Some(dev_path) = Self::find_arm64_gpu_devfreq() else {
+                    return Err("No ARM64 GPU devfreq node found".to_string());
+                };
+                let gov_path = dev_path.join("governor");
+                let target = if enable { "performance" } else { "simple_ondemand" };
+                let (code, _, err) = HostBridge::run_privileged_with_stdin(
+                    &["tee", &gov_path.to_string_lossy()],
+                    &format!("{}\n", target),
+                )?;
+                if code == 0 {
+                    Ok(format!("[Experimental] ARM64 GPU devfreq set to {}", target))
+                } else {
+                    Err(format!("Failed to set ARM64 devfreq governor: {}", err.trim()))
+                }
+            }
+            "arm64_cpuidle_low_latency" => {
+                let val = if enable { "1" } else { "0" };
+                let script = format!(
+                    "for f in /sys/devices/system/cpu/cpu*/cpuidle/state[1-9]*/disable; do [ -w \"$f\" ] && echo {} > \"$f\"; done",
+                    val
+                );
+                let (code, _, err) = HostBridge::run_privileged(&["sh", "-c", &script])?;
+                if code == 0 {
+                    Ok(if enable {
+                        "[Experimental] ARM64 deep PSCI idle states disabled for low latency".to_string()
+                    } else {
+                        "[Experimental] ARM64 deep PSCI idle states restored".to_string()
+                    })
+                } else {
+                    Err(format!("Failed to toggle ARM64 cpuidle states: {}", err.trim()))
                 }
             }
             _ => Err("Unknown optimization ID".to_string()),

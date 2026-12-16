@@ -123,15 +123,19 @@ impl SmartBoostEngine {
             CleanerEngine::clean_user_tmp();
         }
 
-        // 2. Drop inactive pagecache & slab caches
+        // 2. Drop inactive pagecache (level 1 in auto-mode to preserve dentries/inodes and avoid I/O stutters;
+        //    level 3 on explicit user-initiated boost)
         let mut drop_ok = true;
         if drop_caches {
+            let drop_val = if allow_elevation { "3\n" } else { "1\n" };
             unsafe { libc::sync(); }
-            if std::fs::write("/proc/sys/vm/drop_caches", "3\n").is_ok() {
-                let _ = std::fs::write("/proc/sys/vm/compact_memory", "1\n");
+            if std::fs::write("/proc/sys/vm/drop_caches", drop_val).is_ok() {
+                if allow_elevation {
+                    let _ = std::fs::write("/proc/sys/vm/compact_memory", "1\n");
+                }
             } else if allow_elevation {
                 // Only invoke interactive pkexec on explicit user-initiated boosts
-                if HostBridge::run_privileged_with_stdin(&["tee", "/proc/sys/vm/drop_caches"], "3\n").is_err() {
+                if HostBridge::run_privileged_with_stdin(&["tee", "/proc/sys/vm/drop_caches"], drop_val).is_err() {
                     drop_ok = false;
                 } else {
                     let _ = HostBridge::run_privileged_with_stdin(&["tee", "/proc/sys/vm/compact_memory"], "1\n");

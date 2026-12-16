@@ -85,7 +85,7 @@ impl GamingPage {
 
                 for item in items {
                     let sw = SwitchRow::builder()
-                        .title(item.title.as_str())
+                        .title(glib::markup_escape_text(&item.title).as_str())
                         .subtitle(glib::markup_escape_text(&item.subtitle).as_str())
                         .active(item.is_applied)
                         .sensitive(item.available)

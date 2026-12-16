@@ -1,5 +1,4 @@
 use gtk4::glib;
-use gtk4::prelude::*;
 use gtk4::{Image, ScrolledWindow};
 use libadwaita as adw;
 use adw::prelude::*;
@@ -69,10 +68,15 @@ impl DesktopOptPage {
                 "Ubuntu-family distribution not detected"
             })
             .build();
+        let kernel_group = PreferencesGroup::builder()
+            .title("Memory, Kernel &amp; Experimental Platform Optimizations")
+            .description("Distro-agnostic ZRAM/MGLRU memory tuning and experimental ARM64 controls")
+            .build();
 
         page.add(&gnome_group);
         page.add(&kde_group);
         page.add(&ubuntu_group);
+        page.add(&kernel_group);
 
         // Probe gsettings / kreadconfig / systemctl off the main thread
         let (tx, rx) = async_channel::unbounded::<Vec<OptimizationItem>>();
@@ -83,6 +87,7 @@ impl DesktopOptPage {
         let gg = gnome_group.clone();
         let kg = kde_group.clone();
         let ug = ubuntu_group.clone();
+        let kerg = kernel_group.clone();
         glib::MainContext::default().spawn_local(async move {
             if let Ok(items) = rx.recv().await {
                 for item in items {
@@ -122,6 +127,7 @@ impl DesktopOptPage {
                     match item.category.as_str() {
                         "gnome" => gg.add(&sw),
                         "kde" => kg.add(&sw),
+                        "kernel" => kerg.add(&sw),
                         _ => ug.add(&sw),
                     }
                 }

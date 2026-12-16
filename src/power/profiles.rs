@@ -51,25 +51,50 @@ pub fn set_governor(governor: &str) -> Result<(), String> {
     set_governor_at(Path::new(DEFAULT_CPU_SYSFS_DIR), governor)
 }
 
-pub fn set_governor_at(cpu_dir: &Path, governor: &str) -> Result<(), String> {
+pub fn is_cpu_online(cpu_entry: &Path) -> bool {
+    let online_path = cpu_entry.join("online");
+    // cpu0 typically has no `online` file and is always online
+    match fs::read_to_string(&online_path) {
+        Ok(s) => s.trim() != "0",
+        Err(_) => true,
+    }
+}
+
+fn write_online_cpu_cpufreq(cpu_dir: &Path, attr: &str, value: &str) -> Result<(), String> {
     let mut any_written = false;
+    let mut last_err: Option<String> = None;
     if let Ok(entries) = fs::read_dir(cpu_dir) {
         for entry in entries.flatten() {
             let fname = entry.file_name().to_string_lossy().to_string();
-            if fname.starts_with("cpu") && fname[3..].chars().all(|c| c.is_ascii_digit()) {
-                let gov_path = entry.path().join("cpufreq/scaling_governor");
-                if gov_path.exists() {
-                    fs::write(&gov_path, governor.trim())
-                        .map_err(|e| format!("Failed to set governor on {}: {}", gov_path.display(), e))?;
-                    any_written = true;
+            if fname.starts_with("cpu")
+                && fname[3..].chars().all(|c| c.is_ascii_digit())
+                && is_cpu_online(&entry.path())
+            {
+                let attr_path = entry.path().join("cpufreq").join(attr);
+                if attr_path.exists() {
+                    match fs::write(&attr_path, value.trim()) {
+                        Ok(_) => any_written = true,
+                        Err(e) => {
+                            last_err = Some(format!(
+                                "Failed to write {} on {}: {}",
+                                attr,
+                                attr_path.display(),
+                                e
+                            ));
+                        }
+                    }
                 }
             }
         }
     }
     if !any_written {
-        return Err("No cpufreq scaling_governor files found".to_string());
+        return Err(last_err.unwrap_or_else(|| format!("No cpufreq {} files found", attr)));
     }
     Ok(())
+}
+
+pub fn set_governor_at(cpu_dir: &Path, governor: &str) -> Result<(), String> {
+    write_online_cpu_cpufreq(cpu_dir, "scaling_governor", governor)
 }
 
 // ================= ENERGY PERFORMANCE PREFERENCE (EPP) =================
@@ -86,13 +111,7 @@ pub fn get_available_epp_at(cpu_dir: &Path) -> Vec<String> {
             .map(|s| s.to_string())
             .collect();
     }
-    vec![
-        "default".to_string(),
-        "performance".to_string(),
-        "balance_performance".to_string(),
-        "balance_power".to_string(),
-        "power".to_string(),
-    ]
+    Vec::new()
 }
 
 pub fn get_current_epp() -> Option<String> {
@@ -104,29 +123,70 @@ pub fn get_current_epp_at(cpu_dir: &Path) -> Option<String> {
     fs::read_to_string(p).ok().map(|s| s.trim().to_string())
 }
 
+pub fn is_epp_supported() -> bool {
+    is_epp_supported_at(Path::new(DEFAULT_CPU_SYSFS_DIR))
+}
+
+pub fn is_epp_supported_at(cpu_dir: &Path) -> bool {
+    if let Ok(entries) = fs::read_dir(cpu_dir) {
+        for entry in entries.flatten() {
+            let fname = entry.file_name().to_string_lossy().to_string();
+            if fname.starts_with("cpu") && fname[3..].chars().all(|c| c.is_ascii_digit()) {
+                if entry.path().join("cpufreq/energy_performance_preference").exists() {
+                    return true;
+                }
+            }
+        }
+    }
+    false
+}
+
+/// Returns the active pstate driver mode (`"active"`, `"passive"`, `"guided"`, etc.)
+/// for `intel_pstate` or `amd_pstate` if present.
+pub fn get_pstate_mode() -> Option<String> {
+    get_pstate_mode_at(Path::new(DEFAULT_CPU_SYSFS_DIR))
+}
+
+pub fn get_pstate_mode_at(cpu_dir: &Path) -> Option<String> {
+    for rel in ["intel_pstate/status", "amd_pstate/status"] {
+        if let Ok(s) = fs::read_to_string(cpu_dir.join(rel)) {
+            let mode = s.trim().to_string();
+            if !mode.is_empty() && mode != "off" && mode != "disable" {
+                return Some(mode);
+            }
+        }
+    }
+    None
+}
+
+/// Checks whether Ryzen X3D 3D V-Cache mode switching (`/sys/bus/platform/drivers/amd_x3d_vcache/*/amd_x3d_mode`) is supported.
+pub fn find_amd_x3d_mode_path() -> Option<std::path::PathBuf> {
+    let dir = Path::new("/sys/bus/platform/drivers/amd_x3d_vcache");
+    if let Ok(entries) = fs::read_dir(dir) {
+        for entry in entries.flatten() {
+            let candidate = entry.path().join("amd_x3d_mode");
+            if candidate.exists() {
+                return Some(candidate);
+            }
+        }
+    }
+    None
+}
+
+pub fn set_amd_x3d_mode(mode: &str) -> Result<(), String> {
+    let Some(path) = find_amd_x3d_mode_path() else {
+        return Err("amd_x3d_vcache not supported on this CPU".to_string());
+    };
+    fs::write(&path, mode.trim())
+        .map_err(|e| format!("Failed to set amd_x3d_mode to {}: {}", mode, e))
+}
+
 pub fn set_epp(epp: &str) -> Result<(), String> {
     set_epp_at(Path::new(DEFAULT_CPU_SYSFS_DIR), epp)
 }
 
 pub fn set_epp_at(cpu_dir: &Path, epp: &str) -> Result<(), String> {
-    let mut any_written = false;
-    if let Ok(entries) = fs::read_dir(cpu_dir) {
-        for entry in entries.flatten() {
-            let fname = entry.file_name().to_string_lossy().to_string();
-            if fname.starts_with("cpu") && fname[3..].chars().all(|c| c.is_ascii_digit()) {
-                let epp_path = entry.path().join("cpufreq/energy_performance_preference");
-                if epp_path.exists() {
-                    fs::write(&epp_path, epp.trim())
-                        .map_err(|e| format!("Failed to set EPP on {}: {}", epp_path.display(), e))?;
-                    any_written = true;
-                }
-            }
-        }
-    }
-    if !any_written {
-        return Err("No energy_performance_preference files found".to_string());
-    }
-    Ok(())
+    write_online_cpu_cpufreq(cpu_dir, "energy_performance_preference", epp)
 }
 
 // ================= CPU TURBO BOOST =================

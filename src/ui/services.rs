@@ -183,13 +183,18 @@ impl ServicesPage {
                 let ref_btn = refresh_btn.clone();
 
                 glib::timeout_add_local(std::time::Duration::from_millis(100), move || {
-                    if let Ok(services) = rx.try_recv() {
-                        *all_services_inner.borrow_mut() = services;
-                        populate_inner();
-                        ref_btn.set_sensitive(true);
-                        glib::ControlFlow::Break
-                    } else {
-                        glib::ControlFlow::Continue
+                    match rx.try_recv() {
+                        Ok(services) => {
+                            *all_services_inner.borrow_mut() = services;
+                            populate_inner();
+                            ref_btn.set_sensitive(true);
+                            glib::ControlFlow::Break
+                        }
+                        Err(std::sync::mpsc::TryRecvError::Disconnected) => {
+                            ref_btn.set_sensitive(true);
+                            glib::ControlFlow::Break
+                        }
+                        Err(std::sync::mpsc::TryRecvError::Empty) => glib::ControlFlow::Continue,
                     }
                 });
             }

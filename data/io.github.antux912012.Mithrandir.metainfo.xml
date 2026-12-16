@@ -91,6 +91,18 @@
   </branding>
   <content_rating type="oars-1.1" />
   <releases>
+    <release version="1.7.0" date="2026-12-16">
+      <description>
+        <p>Mithrandir v1.7.0 Multi-Architecture Optimization, ZRAM/MGLRU, Experimental ARM64 &amp; Startup Fix:</p>
+        <ul>
+          <li>Startup Fix: Prevented Orca AI CLI detection from invoking /usr/bin/orca (GNOME Screen Reader) on startup.</li>
+          <li>Intel 4th Gen to Core Ultra Consistency: Added Intel Xe GPU frequency telemetry, i915 gt_act_freq_mhz support, Haswell DDR3/DDR3L &amp; pre-HWP EPP handling, Core Ultra memory detection, and Package id 0 single-file thermal polling.</li>
+          <li>AMD &amp; Memory Tuning: Added Ryzen X3D 3D V-Cache mode switching (amd_x3d_mode), amdgpu VRAM telemetry, distro-agnostic ZRAM-aware VM tuning, and Multi-Gen LRU (MGLRU) support.</li>
+          <li>Experimental ARM64 Support: Added experimental ARM64 GPU devfreq performance &amp; PSCI cpuidle low-latency toggles, ARM64 Battery schedutil scaling, Device Tree board identification, and SoC GPU detection.</li>
+          <li>System Safety &amp; Performance: Added Arch/CachyOS pkgbase running-kernel protection, NetworkManager pkexec &amp; Mutter fractional-scaling preservation fixes, event-driven dashboard telemetry, and openSUSE/Alpine package support.</li>
+        </ul>
+      </description>
+    </release>
     <release version="1.6.0" date="2026-12-15">
       <description>
         <p>Mithrandir v1.6.0 Networking, DNS Optimizer, Advanced Firewall &amp; Orca AI Orchestrator:</p>

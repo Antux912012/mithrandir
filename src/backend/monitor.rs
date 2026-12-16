@@ -1,7 +1,7 @@
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::{Mutex, OnceLock};
-use std::time::Instant;
+use std::time::{Duration, Instant};
 use serde::{Deserialize, Serialize};
 use sysinfo::{CpuRefreshKind, Disks, MemoryRefreshKind, RefreshKind, System};
 use crate::backend::distro::DistroDetector;
@@ -84,22 +84,81 @@ static THERMAL_PATHS: OnceLock<Vec<PathBuf>> = OnceLock::new();
 
 fn get_thermal_paths() -> &'static Vec<PathBuf> {
     THERMAL_PATHS.get_or_init(|| {
-        let mut paths = Vec::new();
-        for zone in 0..8 {
-            let p = PathBuf::from(format!("/sys/class/thermal/thermal_zone{}/temp", zone));
-            if p.exists() {
-                paths.push(p);
-            }
-        }
-        for hwmon in 0..8 {
-            for t_idx in 1..6 {
-                let p = PathBuf::from(format!("/sys/class/hwmon/hwmon{}/temp{}_input", hwmon, t_idx));
-                if p.exists() {
-                    paths.push(p);
+        let mut package_paths = Vec::new();
+        let mut fallback_paths = Vec::new();
+        // 1. Prefer dedicated CPU hwmon drivers (Intel coretemp, AMD k10temp/zenpower, ARM cpu_thermal/soc_thermal)
+        const CPU_HWMON_NAMES: &[&str] = &[
+            "coretemp",
+            "k10temp",
+            "zenpower",
+            "zenpower3",
+            "cpu_thermal",
+            "soc_thermal",
+            "scmi_sensors",
+        ];
+        if let Ok(entries) = fs::read_dir("/sys/class/hwmon") {
+            for entry in entries.flatten() {
+                let dir = entry.path();
+                let name = fs::read_to_string(dir.join("name"))
+                    .unwrap_or_default()
+                    .trim()
+                    .to_ascii_lowercase();
+                if CPU_HWMON_NAMES.iter().any(|n| name == *n) {
+                    if let Ok(files) = fs::read_dir(&dir) {
+                        for f in files.flatten() {
+                            let fname = f.file_name().to_string_lossy().to_string();
+                            if fname.starts_with("temp") && fname.ends_with("_input") {
+                                let label_name = fname.replace("_input", "_label");
+                                let label = fs::read_to_string(dir.join(label_name))
+                                    .unwrap_or_default()
+                                    .trim()
+                                    .to_ascii_lowercase();
+                                // Prefer single package/die sensor so 16-24+ core CPUs don't read 25 files per tick
+                                if label.starts_with("package id")
+                                    || label == "tctl"
+                                    || label == "tdie"
+                                {
+                                    package_paths.push(f.path());
+                                } else {
+                                    fallback_paths.push(f.path());
+                                }
+                            }
+                        }
+                    }
                 }
             }
         }
-        paths
+        if !package_paths.is_empty() {
+            return package_paths;
+        }
+        if !fallback_paths.is_empty() {
+            return fallback_paths;
+        }
+        // 2. Fallback to thermal_zone CPU/package sensors if no CPU hwmon matched
+        if let Ok(entries) = fs::read_dir("/sys/class/thermal") {
+            for entry in entries.flatten() {
+                let dir = entry.path();
+                let fname = entry.file_name().to_string_lossy().to_string();
+                if !fname.starts_with("thermal_zone") {
+                    continue;
+                }
+                let ztype = fs::read_to_string(dir.join("type"))
+                    .unwrap_or_default()
+                    .trim()
+                    .to_ascii_lowercase();
+                if ztype.contains("x86_pkg_temp")
+                    || ztype.contains("cpu")
+                    || ztype.contains("soc")
+                    || ztype == "acpitz"
+                {
+                    let tp = dir.join("temp");
+                    if tp.exists() {
+                        fallback_paths.push(tp);
+                    }
+                }
+            }
+        }
+        fallback_paths
     })
 }
 
@@ -216,78 +275,192 @@ impl SystemMonitor {
     }
 
     pub fn get_gpus_info() -> Vec<GpuInfo> {
-        static HAS_NVIDIA_SMI: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+        struct DrmCardMeta {
+            card_path: PathBuf,
+            vendor_id: String,
+            driver_name: String,
+            vendor_name: &'static str,
+        }
+        static HAS_NVIDIA_SMI: OnceLock<bool> = OnceLock::new();
+        static DRM_CARDS: OnceLock<Vec<DrmCardMeta>> = OnceLock::new();
+        static NVIDIA_CACHE: OnceLock<Mutex<(Instant, Vec<GpuInfo>)>> = OnceLock::new();
+
+        let cards = DRM_CARDS.get_or_init(|| {
+            let mut list = Vec::new();
+            if let Ok(entries) = fs::read_dir("/sys/class/drm") {
+                let mut card_paths: Vec<PathBuf> = entries
+                    .flatten()
+                    .map(|e| e.path())
+                    .filter(|p| {
+                        p.file_name()
+                            .and_then(|n| n.to_str())
+                            .is_some_and(|name| {
+                                name.starts_with("card")
+                                    && name[4..].chars().all(|c| c.is_ascii_digit())
+                            })
+                    })
+                    .collect();
+                card_paths.sort();
+
+                for card_path in card_paths {
+                    let vendor_id = fs::read_to_string(card_path.join("device/vendor"))
+                        .unwrap_or_default()
+                        .trim()
+                        .to_ascii_lowercase();
+                    let driver_name = fs::read_link(card_path.join("device/driver"))
+                        .ok()
+                        .and_then(|p| p.file_name().map(|n| n.to_string_lossy().to_string()))
+                        .unwrap_or_default();
+
+                    if vendor_id.is_empty()
+                        && !matches!(
+                            driver_name.as_str(),
+                            "panfrost" | "panthor" | "asahi" | "msm" | "v3d" | "etnaviv" | "tegra"
+                        )
+                    {
+                        continue;
+                    }
+
+                    let vendor_name = if vendor_id.contains("0x8086") {
+                        if driver_name == "xe" {
+                            "Intel Arc / Xe Graphics"
+                        } else {
+                            "Intel Graphics"
+                        }
+                    } else if vendor_id.contains("0x1002") {
+                        "AMD Radeon"
+                    } else if vendor_id.contains("0x10de") {
+                        "NVIDIA"
+                    } else {
+                        match driver_name.as_str() {
+                            "panfrost" | "panthor" => "ARM Mali GPU",
+                            "asahi" => "Apple AGX GPU",
+                            "msm" => "Qualcomm Adreno GPU",
+                            "v3d" => "Broadcom VideoCore GPU",
+                            "tegra" => "NVIDIA Tegra GPU",
+                            _ => "GPU",
+                        }
+                    };
+
+                    list.push(DrmCardMeta {
+                        card_path,
+                        vendor_id,
+                        driver_name,
+                        vendor_name,
+                    });
+                }
+            }
+            list
+        });
+
         let mut gpus = Vec::new();
 
-        // 1. Only invoke nvidia-smi if the NVIDIA kernel module is loaded
+        // Check if any NVIDIA card is runtime-suspended to avoid waking Optimus dGPUs
+        let nvidia_suspended = cards.iter().any(|c| {
+            c.vendor_id.contains("0x10de")
+                && fs::read_to_string(c.card_path.join("device/power/runtime_status"))
+                    .ok()
+                    .is_some_and(|s| s.trim() == "suspended")
+        });
+
+        // 1. Only invoke nvidia-smi if module is loaded, GPU is not suspended, and cache (>= 12s) expired
         if Path::new("/proc/driver/nvidia/version").exists()
+            && !nvidia_suspended
             && *HAS_NVIDIA_SMI.get_or_init(|| HostBridge::which("nvidia-smi").is_some())
         {
-            if let Ok((code, stdout, _)) = HostBridge::run_command(
-                "nvidia-smi",
-                &[
-                    "--query-gpu=name,utilization.gpu,temperature.gpu,memory.used,memory.total",
-                    "--format=csv,noheader,nounits",
-                ],
-            ) {
-                if code == 0 && !stdout.trim().is_empty() {
-                    for line in stdout.trim().lines() {
-                        let parts: Vec<&str> = line.split(',').map(|s| s.trim()).collect();
-                        if parts.len() >= 3 {
-                            let name = parts[0].to_string();
-                            let load = parts[1].parse::<f32>().unwrap_or(0.0);
-                            let temp = parts[2].parse::<f32>().ok();
-                            let mem_used = parts.get(3).and_then(|s| s.parse::<f64>().ok());
-                            let mem_total = parts.get(4).and_then(|s| s.parse::<f64>().ok());
-
-                            gpus.push(GpuInfo {
-                                name,
-                                load_percent: load,
-                                temp_c: temp,
-                                mem_used_mb: mem_used,
-                                mem_total_mb: mem_total,
-                            });
+            let cache_mutex = NVIDIA_CACHE.get_or_init(|| {
+                Mutex::new((Instant::now() - Duration::from_secs(60), Vec::new()))
+            });
+            let mut cache = cache_mutex.lock().unwrap_or_else(|e| e.into_inner());
+            if cache.0.elapsed() >= Duration::from_secs(12) {
+                let mut fresh = Vec::new();
+                if let Ok((code, stdout, _)) = HostBridge::run_command(
+                    "nvidia-smi",
+                    &[
+                        "--query-gpu=name,utilization.gpu,temperature.gpu,memory.used,memory.total",
+                        "--format=csv,noheader,nounits",
+                    ],
+                ) {
+                    if code == 0 && !stdout.trim().is_empty() {
+                        for line in stdout.trim().lines() {
+                            let parts: Vec<&str> = line.split(',').map(|s| s.trim()).collect();
+                            if parts.len() >= 3 {
+                                fresh.push(GpuInfo {
+                                    name: parts[0].to_string(),
+                                    load_percent: parts[1].parse::<f32>().unwrap_or(0.0),
+                                    temp_c: parts[2].parse::<f32>().ok(),
+                                    mem_used_mb: parts.get(3).and_then(|s| s.parse::<f64>().ok()),
+                                    mem_total_mb: parts.get(4).and_then(|s| s.parse::<f64>().ok()),
+                                });
+                            }
                         }
                     }
                 }
+                *cache = (Instant::now(), fresh);
             }
+            gpus.extend(cache.1.clone());
         }
 
-        // 2. Check DRM cards (/sys/class/drm/card0, card1)
-        for card_idx in [0usize, 1usize] {
-            if gpus.len() > card_idx {
+        let has_nvidia_smi = !gpus.is_empty();
+
+        // 2. Read live metrics from cached DRM cards
+        for card in cards {
+            if has_nvidia_smi && card.vendor_id.contains("0x10de") {
                 continue;
             }
 
-            let card_path = format!("/sys/class/drm/card{}", card_idx);
-            let vendor_path = format!("{}/device/vendor", card_path);
-            let Ok(vendor_str) = fs::read_to_string(&vendor_path) else {
-                continue;
-            };
-
-            let vendor_id = vendor_str.trim().to_lowercase();
-            let vendor_name = if vendor_id.contains("0x8086") {
-                "Intel Graphics"
-            } else if vendor_id.contains("0x1002") {
-                "AMD Radeon"
-            } else if vendor_id.contains("0x10de") {
-                "NVIDIA"
-            } else {
-                "GPU"
-            };
-
-            let busy_path = format!("{}/device/gpu_busy_percent", card_path);
-            let busy = fs::read_to_string(&busy_path)
+            let mut busy = fs::read_to_string(card.card_path.join("device/gpu_busy_percent"))
                 .ok()
                 .and_then(|s| s.trim().parse::<f32>().ok())
                 .unwrap_or(0.0);
 
+            if busy == 0.0 && card.vendor_id.contains("0x8086") {
+                if card.driver_name == "xe" {
+                    // Intel Xe driver exposes device/tile0/gt0/freq0/{act_freq,cur_freq,max_freq}
+                    let cur = fs::read_to_string(card.card_path.join("device/tile0/gt0/freq0/act_freq"))
+                        .or_else(|_| fs::read_to_string(card.card_path.join("device/tile0/gt0/freq0/cur_freq")))
+                        .ok()
+                        .and_then(|s| s.trim().parse::<f32>().ok());
+                    let max_f = fs::read_to_string(card.card_path.join("device/tile0/gt0/freq0/max_freq"))
+                        .ok()
+                        .and_then(|s| s.trim().parse::<f32>().ok());
+                    if let (Some(c), Some(m)) = (cur, max_f) {
+                        if m > 0.0 {
+                            busy = ((c / m) * 100.0).clamp(0.0, 100.0);
+                        }
+                    }
+                } else {
+                    // Intel i915 (Gen7.5 Haswell through Gen12): prefer gt_act_freq_mhz over gt_cur_freq_mhz
+                    let cur = fs::read_to_string(card.card_path.join("gt_act_freq_mhz"))
+                        .or_else(|_| fs::read_to_string(card.card_path.join("gt_cur_freq_mhz")))
+                        .ok()
+                        .and_then(|s| s.trim().parse::<f32>().ok());
+                    let max_f = fs::read_to_string(card.card_path.join("gt_max_freq_mhz"))
+                        .ok()
+                        .and_then(|s| s.trim().parse::<f32>().ok());
+                    if let (Some(c), Some(m)) = (cur, max_f) {
+                        if m > 0.0 {
+                            busy = ((c / m) * 100.0).clamp(0.0, 100.0);
+                        }
+                    }
+                }
+            }
+
+            let mem_used = fs::read_to_string(card.card_path.join("device/mem_info_vram_used"))
+                .ok()
+                .and_then(|s| s.trim().parse::<f64>().ok())
+                .map(|b| (b / (1024.0 * 1024.0) * 10.0).round() / 10.0);
+            let mem_total = fs::read_to_string(card.card_path.join("device/mem_info_vram_total"))
+                .ok()
+                .and_then(|s| s.trim().parse::<f64>().ok())
+                .map(|b| (b / (1024.0 * 1024.0) * 10.0).round() / 10.0);
+
             gpus.push(GpuInfo {
-                name: vendor_name.to_string(),
+                name: card.vendor_name.to_string(),
                 load_percent: busy,
                 temp_c: None,
-                mem_used_mb: None,
-                mem_total_mb: None,
+                mem_used_mb: mem_used,
+                mem_total_mb: mem_total,
             });
         }
 

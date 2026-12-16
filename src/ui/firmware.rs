@@ -41,7 +41,7 @@ impl FirmwarePage {
         refresh_row.add_prefix(&Image::from_icon_name("view-refresh-symbolic"));
 
         let refresh_btn = Button::builder()
-            .label("Refresh &amp; Scan")
+            .label("Refresh & Scan")
             .valign(Align::Center)
             .sensitive(has_fwupd)
             .build();

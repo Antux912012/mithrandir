@@ -418,7 +418,7 @@ impl AIPage {
 
         let provider_expander = ExpanderRow::builder()
             .title("Configure AI Provider &amp; Model")
-            .subtitle(format!("Active: {} ({})", saved_cfg.ai_provider, saved_cfg.ai_model))
+            .subtitle(glib::markup_escape_text(&format!("Active: {} ({})", saved_cfg.ai_provider, saved_cfg.ai_model)).as_str())
             .expanded(false)
             .build();
         provider_expander.add_prefix(&Image::from_icon_name("emblem-system-symbolic"));
@@ -849,24 +849,31 @@ impl AIPage {
                 let toast_c = toast_rc_test.clone();
 
                 glib::timeout_add_local(std::time::Duration::from_millis(100), move || {
-                    if let Ok(res) = rx.try_recv() {
-                        tb_c.set_sensitive(true);
-                        tb_c.set_label("Test Connection");
-                        match res {
-                            Ok(_) => {
-                                if let Some(ref o) = *toast_c {
-                                    o.add_toast(Toast::new("Connection successful!"));
+                    match rx.try_recv() {
+                        Ok(res) => {
+                            tb_c.set_sensitive(true);
+                            tb_c.set_label("Test Connection");
+                            match res {
+                                Ok(_) => {
+                                    if let Some(ref o) = *toast_c {
+                                        o.add_toast(Toast::new("Connection successful!"));
+                                    }
+                                }
+                                Err(e) => {
+                                    if let Some(ref o) = *toast_c {
+                                        o.add_toast(Toast::new(&format!("Connection failed: {}", e)));
+                                    }
                                 }
                             }
-                            Err(e) => {
-                                if let Some(ref o) = *toast_c {
-                                    o.add_toast(Toast::new(&format!("Connection failed: {}", e)));
-                                }
-                            }
+                            glib::ControlFlow::Break
                         }
-                        return glib::ControlFlow::Break;
+                        Err(std::sync::mpsc::TryRecvError::Disconnected) => {
+                            tb_c.set_sensitive(true);
+                            tb_c.set_label("Test Connection");
+                            glib::ControlFlow::Break
+                        }
+                        Err(std::sync::mpsc::TryRecvError::Empty) => glib::ControlFlow::Continue,
                     }
-                    glib::ControlFlow::Continue
                 });
             });
         }
@@ -960,7 +967,7 @@ impl AIPage {
                             if !prof.api_key.is_empty() {
                                 ke.set_text(&prof.api_key);
                             }
-                            p_exp.set_subtitle(&format!("Active: {} ({})", prof.provider, prof.model));
+                            p_exp.set_subtitle(&glib::markup_escape_text(&format!("Active: {} ({})", prof.provider, prof.model)));
                             if let Some(ref o) = *toast_c {
                                 o.add_toast(Toast::new(&format!("Switched AI profile to '{}'", prof.name)));
                             }
@@ -1262,34 +1269,35 @@ impl AIPage {
 
                 glib::timeout_add_local(std::time::Duration::from_millis(150), move || {
                     tp_c.pulse();
-                    if let Ok(res) = rx.try_recv() {
-                        run_btn_c.set_sensitive(true);
-                        run_btn_c.set_label("Run AI Optimization Triage");
-                        tpr_c.set_visible(false);
+                    match rx.try_recv() {
+                        Ok(res) => {
+                            run_btn_c.set_sensitive(true);
+                            run_btn_c.set_label("Run AI Optimization Triage");
+                            tpr_c.set_visible(false);
 
-                        while let Some(child) = rb_c.first_child() {
-                            rb_c.remove(&child);
-                        }
+                            while let Some(child) = rb_c.first_child() {
+                                rb_c.remove(&child);
+                            }
 
-                        match res {
-                            Ok(report) => {
-                                rr_c.set_visible(true);
-                                if let Some(ref o) = *toast_c {
-                                    o.add_toast(Toast::new("AI Optimization Triage completed!"));
-                                }
+                            match res {
+                                Ok(report) => {
+                                    rr_c.set_visible(true);
+                                    if let Some(ref o) = *toast_c {
+                                        o.add_toast(Toast::new("AI Optimization Triage completed!"));
+                                    }
 
-                                let summary_row = ActionRow::builder()
-                                    .title("System Health & Telemetry Status")
-                                    .subtitle(format!(
-                                        "CPU: {} | RAM: {} | Kernel: {}",
-                                        report.cpu_summary, report.memory_summary, report.kernel_summary
-                                    ))
-                                    .use_markup(false)
-                                    .build();
-                                summary_row.add_prefix(&Image::from_icon_name("utilities-system-monitor-symbolic"));
-                                rb_c.append(&summary_row);
+                                    let summary_row = ActionRow::builder()
+                                        .title("System Health & Telemetry Status")
+                                        .subtitle(format!(
+                                            "CPU: {} | RAM: {} | Kernel: {}",
+                                            report.cpu_summary, report.memory_summary, report.kernel_summary
+                                        ))
+                                        .use_markup(false)
+                                        .build();
+                                    summary_row.add_prefix(&Image::from_icon_name("utilities-system-monitor-symbolic"));
+                                    rb_c.append(&summary_row);
 
-                                let insight_row = ActionRow::builder()
+                                    let insight_row = ActionRow::builder()
                                     .title("AI Optimization Tuning Insights")
                                     .subtitle(&report.ai_insights)
                                     .use_markup(false)
@@ -1368,9 +1376,16 @@ impl AIPage {
                                 }
                             }
                         }
-                        return glib::ControlFlow::Break;
+                        glib::ControlFlow::Break
+                        }
+                        Err(std::sync::mpsc::TryRecvError::Disconnected) => {
+                            run_btn_c.set_sensitive(true);
+                            run_btn_c.set_label("Run AI Optimization Triage");
+                            tpr_c.set_visible(false);
+                            glib::ControlFlow::Break
+                        }
+                        Err(std::sync::mpsc::TryRecvError::Empty) => glib::ControlFlow::Continue,
                     }
-                    glib::ControlFlow::Continue
                 });
             });
         }

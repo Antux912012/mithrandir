@@ -86,22 +86,28 @@ pub fn parse_os_release(content: &str) -> OsDetails {
     }
 }
 
-/// Detects the current Linux distribution from /etc/os-release or host mount points.
+static OS_DETAILS_CACHE: std::sync::OnceLock<OsDetails> = std::sync::OnceLock::new();
+
+/// Detects the current Linux distribution from /etc/os-release or host mount points (cached).
 pub fn detect_os() -> OsDetails {
-    let candidates = [
-        "/etc/os-release",
-        "/usr/lib/os-release",
-        "/run/host/etc/os-release",
-        "/run/host/usr/lib/os-release",
-    ];
+    OS_DETAILS_CACHE
+        .get_or_init(|| {
+            let candidates = [
+                "/etc/os-release",
+                "/usr/lib/os-release",
+                "/run/host/etc/os-release",
+                "/run/host/usr/lib/os-release",
+            ];
 
-    for path in &candidates {
-        if let Ok(content) = fs::read_to_string(path) {
-            return parse_os_release(&content);
-        }
-    }
+            for path in &candidates {
+                if let Ok(content) = fs::read_to_string(path) {
+                    return parse_os_release(&content);
+                }
+            }
 
-    parse_os_release("")
+            parse_os_release("")
+        })
+        .clone()
 }
 
 /// Returns the primary administrative group ('wheel' vs 'sudo') for a given distro.

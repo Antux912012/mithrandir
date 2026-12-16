@@ -48,30 +48,66 @@ pub fn set_active_preset(preset: PowerPreset) {
 /// Applies a complete Mithrandir power & kernel scheduler preset.
 pub fn apply_preset(preset: PowerPreset) -> Result<(), String> {
     let (ppd_profile, governor, epp, boost, aspm, bore_val) = match preset {
-        PowerPreset::Battery => (
-            "power-saver",
-            "powersave",
-            "power",
-            false,
-            "powersupersave",
-            false,
-        ),
-        PowerPreset::Balanced => (
-            "balanced",
-            "schedutil",
-            "balance_performance",
-            true,
-            "default",
-            true,
-        ),
-        PowerPreset::LowLatency => (
-            "performance",
-            "performance",
-            "balance_performance",
-            true,
-            "default",
-            true,
-        ),
+        PowerPreset::Battery => {
+            let gov = if cfg!(target_arch = "aarch64")
+                && profiles::get_available_governors().iter().any(|g| g == "schedutil")
+            {
+                // On ARM64 (cpufreq-dt / scmi_cpufreq / apple-cpufreq), `powersave` pins
+                // cores to minimum frequency; `schedutil` scales dynamically on demand.
+                "schedutil"
+            } else {
+                "powersave"
+            };
+            (
+                "power-saver",
+                gov,
+                "power",
+                false,
+                "powersupersave",
+                false,
+            )
+        }
+        PowerPreset::Balanced => {
+            let avail = profiles::get_available_governors();
+            let gov = if avail.iter().any(|g| g == "schedutil") {
+                "schedutil"
+            } else if avail.iter().any(|g| g == "powersave") {
+                "powersave"
+            } else {
+                "performance"
+            };
+            (
+                "balanced",
+                gov,
+                "balance_performance",
+                true,
+                "default",
+                true,
+            )
+        }
+        PowerPreset::LowLatency => {
+            let pstate_active = profiles::get_pstate_mode().as_deref() == Some("active");
+            let epp_ok = profiles::is_epp_supported();
+            let avail = profiles::get_available_governors();
+            let gov = if pstate_active && epp_ok && avail.iter().any(|g| g == "powersave") {
+                // In intel_pstate/amd_pstate active mode with EPP, `performance` governor rejects
+                // `balance_performance` EPP; `powersave` + `balance_performance` allows HWP/CPPC scaling.
+                // On pre-HWP CPUs (e.g. Intel 4th Gen Haswell) without EPP, use `performance`.
+                "powersave"
+            } else if avail.iter().any(|g| g == "schedutil") {
+                "schedutil"
+            } else {
+                "performance"
+            };
+            (
+                "performance",
+                gov,
+                "balance_performance",
+                true,
+                "default",
+                true,
+            )
+        }
         PowerPreset::Gaming => (
             "performance",
             "performance",
@@ -110,11 +146,25 @@ pub fn apply_preset(preset: PowerPreset) -> Result<(), String> {
         }
     }
 
-    if let Err(e) = profiles::set_epp(epp) {
-        if is_permission_error(&e) {
-            needs_privileged_helper = true;
-        } else {
-            non_perm_errors.push(e);
+    let epp_supported = profiles::is_epp_supported();
+    if epp_supported {
+        if let Err(e) = profiles::set_epp(epp) {
+            if is_permission_error(&e) {
+                needs_privileged_helper = true;
+            } else {
+                non_perm_errors.push(e);
+            }
+        }
+    }
+
+    if profiles::find_amd_x3d_mode_path().is_some() {
+        let x3d_mode = match preset {
+            PowerPreset::Gaming => Some("cache"),
+            PowerPreset::LowLatency => Some("frequency"),
+            _ => None,
+        };
+        if let Some(mode) = x3d_mode {
+            let _ = profiles::set_amd_x3d_mode(mode);
         }
     }
 
@@ -131,14 +181,15 @@ pub fn apply_preset(preset: PowerPreset) -> Result<(), String> {
     if let Err(e) = profiles::set_aspm_policy(aspm) {
         if is_permission_error(&e) {
             needs_privileged_helper = true;
-        } else {
+        } else if !e.contains("Invalid argument") && !e.contains("Operation not supported") {
             non_perm_errors.push(e);
         }
     }
 
     // 4. If direct write needed root elevation, call privileged helper via pkexec
     if needs_privileged_helper {
-        run_privileged_helper(Some(bore_val), Some(governor), Some(epp), Some(boost), Some(aspm), false)?;
+        let epp_arg = if epp_supported { Some(epp) } else { None };
+        run_privileged_helper(Some(bore_val), Some(governor), epp_arg, Some(boost), Some(aspm), false)?;
     }
 
     if !non_perm_errors.is_empty() {
