@@ -131,10 +131,11 @@ pub fn is_epp_supported_at(cpu_dir: &Path) -> bool {
     if let Ok(entries) = fs::read_dir(cpu_dir) {
         for entry in entries.flatten() {
             let fname = entry.file_name().to_string_lossy().to_string();
-            if fname.starts_with("cpu") && fname[3..].chars().all(|c| c.is_ascii_digit()) {
-                if entry.path().join("cpufreq/energy_performance_preference").exists() {
-                    return true;
-                }
+            if fname.starts_with("cpu")
+                && fname[3..].chars().all(|c| c.is_ascii_digit())
+                && entry.path().join("cpufreq/energy_performance_preference").exists()
+            {
+                return true;
             }
         }
     }
