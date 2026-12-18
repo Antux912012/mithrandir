@@ -56,15 +56,28 @@ fn provider_index_from_id(id: &str) -> u32 {
 }
 
 fn execute_ai_fix_command(cmd: &str) -> Result<(i32, String, String), String> {
-    let trimmed = cmd.trim();
-    let (safe, reason) = SafetyGuard::is_command_safe(trimmed);
-    if !safe {
-        return Err(format!("Blocked by SafetyGuard: {}", reason));
-    }
-    if let Some(elevated) = trimmed.strip_prefix("sudo ") {
-        HostBridge::run_privileged(&["sh", "-c", elevated.trim_start()])
+    let (needs_elevation, bin, args) = SafetyGuard::parse_allowlisted_command(cmd)
+        .map_err(|reason| format!("Blocked by SafetyGuard: {}", reason))?;
+
+    let resolved_bin = if bin == "mithrandir"
+        && !HostBridge::is_flatpak()
+        && std::path::Path::new("/usr/bin/mithrandir").is_file()
+    {
+        "/usr/bin/mithrandir".to_string()
     } else {
-        HostBridge::run_command("sh", &["-c", trimmed])
+        bin
+    };
+
+    if needs_elevation {
+        let mut argv: Vec<&str> = Vec::with_capacity(args.len() + 1);
+        argv.push(&resolved_bin);
+        for a in &args {
+            argv.push(a.as_str());
+        }
+        HostBridge::run_privileged(&argv)
+    } else {
+        let arg_refs: Vec<&str> = args.iter().map(|s| s.as_str()).collect();
+        HostBridge::run_command(&resolved_bin, &arg_refs)
     }
 }
 
@@ -74,13 +87,15 @@ fn confirm_and_run_ai_command(
     on_start: impl FnOnce() + 'static,
     on_finish: impl FnOnce(Result<(i32, String, String), String>) + 'static,
 ) {
-    let (safe, reason) = SafetyGuard::is_command_safe(&cmd);
-    if !safe {
-        on_finish(Err(format!("Blocked by SafetyGuard: {}", reason)));
-        return;
-    }
+    let parsed = match SafetyGuard::parse_allowlisted_command(&cmd) {
+        Ok(p) => p,
+        Err(reason) => {
+            on_finish(Err(format!("Blocked by SafetyGuard: {}", reason)));
+            return;
+        }
+    };
 
-    let is_privileged = cmd.trim_start().starts_with("sudo ");
+    let is_privileged = parsed.0;
     let heading = if is_privileged {
         "Confirm Privileged Command Execution"
     } else {
@@ -345,10 +360,23 @@ impl AIPage {
         {
             let elrond_hw_row = elrond_hw_row.clone();
             let compute_row = compute_row.clone();
-            probe_hw_btn.connect_clicked(move |_| {
+            probe_hw_btn.connect_clicked(move |btn| {
                 let mode = ElrondComputeMode::from_index(compute_row.selected());
-                let res = ElrondHardwareProbe::probe();
-                elrond_hw_row.set_subtitle(&res.summary_badge(mode));
+                btn.set_sensitive(false);
+                elrond_hw_row.set_subtitle("Probing Vulkan GPU and CPU capabilities...");
+                let (tx, rx) = async_channel::bounded(1);
+                std::thread::spawn(move || {
+                    let res = ElrondHardwareProbe::probe();
+                    let _ = tx.send_blocking(res);
+                });
+                let row_cap = elrond_hw_row.clone();
+                let btn_cap = btn.clone();
+                glib::MainContext::default().spawn_local(async move {
+                    if let Ok(res) = rx.recv().await {
+                        row_cap.set_subtitle(&res.summary_badge(mode));
+                    }
+                    btn_cap.set_sensitive(true);
+                });
             });
         }
 
@@ -359,33 +387,59 @@ impl AIPage {
             let toast_rc = toast_rc.clone();
             engine_toggle_btn.connect_clicked(move |btn| {
                 if ElrondEngineController::is_running() {
-                    ElrondEngineController::stop_managed_server();
-                    btn.set_label("Start Elrond Engine");
-                    btn.remove_css_class("destructive-action");
-                    btn.add_css_class("suggested-action");
-                    engine_ctrl_row.set_subtitle("Stopped");
+                    btn.set_sensitive(false);
+                    let (tx, rx) = async_channel::bounded(1);
+                    std::thread::spawn(move || {
+                        ElrondEngineController::stop_managed_server();
+                        let _ = tx.send_blocking(());
+                    });
+                    let row_cap = engine_ctrl_row.clone();
+                    let btn_cap = btn.clone();
+                    glib::MainContext::default().spawn_local(async move {
+                        let _ = rx.recv().await;
+                        btn_cap.set_label("Start Elrond Engine");
+                        btn_cap.remove_css_class("destructive-action");
+                        btn_cap.add_css_class("suggested-action");
+                        row_cap.set_subtitle("Stopped");
+                        btn_cap.set_sensitive(true);
+                    });
                     return;
                 }
 
                 let model_path = gguf_entry.text().trim().to_string();
                 let mode = ElrondComputeMode::from_index(compute_row.selected());
-                match ElrondEngineController::start_managed_server(&model_path, mode) {
-                    Ok(msg) => {
-                        btn.set_label("Stop Engine");
-                        btn.remove_css_class("suggested-action");
-                        btn.add_css_class("destructive-action");
-                        engine_ctrl_row.set_subtitle(&msg);
-                        if let Some(ref toast_ov) = *toast_rc {
-                            toast_ov.add_toast(Toast::new(&msg));
+                btn.set_sensitive(false);
+                engine_ctrl_row.set_subtitle("Starting Elrond llama-server...");
+                let (tx, rx) = async_channel::bounded(1);
+                std::thread::spawn(move || {
+                    let res = ElrondEngineController::start_managed_server(&model_path, mode);
+                    let _ = tx.send_blocking(res);
+                });
+                let row_cap = engine_ctrl_row.clone();
+                let btn_cap = btn.clone();
+                let toast_cap = toast_rc.clone();
+                glib::MainContext::default().spawn_local(async move {
+                    if let Ok(res) = rx.recv().await {
+                        match res {
+                            Ok(msg) => {
+                                btn_cap.set_label("Stop Engine");
+                                btn_cap.remove_css_class("suggested-action");
+                                btn_cap.add_css_class("destructive-action");
+                                row_cap.set_subtitle(&msg);
+                                if let Some(ref toast_ov) = *toast_cap {
+                                    toast_ov.add_toast(Toast::new(&msg));
+                                }
+                            }
+                            Err(err) => {
+                                row_cap.set_subtitle(&err);
+                                if let Some(ref toast_ov) = *toast_cap {
+                                    toast_ov.add_toast(Toast::new(&err));
+                                }
+                            }
                         }
                     }
-                    Err(err) => {
-                        engine_ctrl_row.set_subtitle(&err);
-                        if let Some(ref toast_ov) = *toast_rc {
-                            toast_ov.add_toast(Toast::new(&err));
-                        }
-                    }
-                }
+                    btn_cap.set_sensitive(true);
+                });
             });
         }
 

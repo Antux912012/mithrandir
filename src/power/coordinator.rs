@@ -205,7 +205,7 @@ fn is_permission_error(e: &str) -> bool {
     el.contains("permission denied") || el.contains("os error 13") || el.contains("operation not permitted")
 }
 
-fn is_valid_sysfs_token(token: &str) -> bool {
+pub fn is_valid_sysfs_token(token: &str) -> bool {
     let t = token.trim();
     !t.is_empty()
         && t.len() <= 64
@@ -284,6 +284,45 @@ pub fn run_privileged_helper(
         return Ok(());
     }
 
+    if !crate::backend::host_bridge::HostBridge::is_flatpak()
+        && std::path::Path::new("/usr/bin/mithrandir").is_file()
+    {
+        let mut helper_args: Vec<String> = vec![
+            "/usr/bin/mithrandir".to_string(),
+            "--apply-kernel-state".to_string(),
+        ];
+        if let Some(b) = bore {
+            helper_args.push("--bore".to_string());
+            helper_args.push(if b { "1" } else { "0" }.to_string());
+        }
+        if let Some(g) = governor {
+            helper_args.push("--governor".to_string());
+            helper_args.push(g.trim().to_string());
+        }
+        if let Some(ep) = epp {
+            helper_args.push("--epp".to_string());
+            helper_args.push(ep.trim().to_string());
+        }
+        if let Some(bt) = boost {
+            helper_args.push("--boost".to_string());
+            helper_args.push(if bt { "1" } else { "0" }.to_string());
+        }
+        if let Some(asp) = aspm {
+            helper_args.push("--aspm".to_string());
+            helper_args.push(asp.trim().to_string());
+        }
+        if persist {
+            helper_args.push("--persist".to_string());
+        }
+        let arg_refs: Vec<&str> = helper_args.iter().map(|s| s.as_str()).collect();
+        let (code, _, stderr) = crate::backend::host_bridge::HostBridge::run_privileged(&arg_refs)?;
+        return if code == 0 {
+            Ok(())
+        } else {
+            Err(format!("Privileged helper failed: {}", stderr.trim()))
+        };
+    }
+
     let script = cmds.join("; ");
     let (code, _, stderr) = crate::backend::host_bridge::HostBridge::run_privileged(&["sh", "-c", &script])?;
     if code == 0 {
@@ -318,13 +357,19 @@ pub fn apply_kernel_state_privileged(
     }
 
     if let Some(gov) = governor {
-        if let Err(e) = profiles::set_governor(gov) {
+        let trimmed = gov.trim();
+        if !is_valid_sysfs_token(trimmed) {
+            errors.push(format!("Invalid CPU governor token: '{}'", trimmed));
+        } else if let Err(e) = profiles::set_governor(trimmed) {
             errors.push(e);
         }
     }
 
     if let Some(ep) = epp {
-        if let Err(e) = profiles::set_epp(ep) {
+        let trimmed = ep.trim();
+        if !is_valid_sysfs_token(trimmed) {
+            errors.push(format!("Invalid EPP token: '{}'", trimmed));
+        } else if let Err(e) = profiles::set_epp(trimmed) {
             errors.push(e);
         }
     }
@@ -338,7 +383,10 @@ pub fn apply_kernel_state_privileged(
     }
 
     if let Some(asp) = aspm {
-        if let Err(e) = profiles::set_aspm_policy(asp) {
+        let trimmed = asp.trim();
+        if !is_valid_sysfs_token(trimmed) {
+            errors.push(format!("Invalid PCIe ASPM policy token: '{}'", trimmed));
+        } else if let Err(e) = profiles::set_aspm_policy(trimmed) {
             errors.push(e);
         }
     }

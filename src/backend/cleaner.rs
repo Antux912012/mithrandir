@@ -37,6 +37,12 @@ impl CleanerEngine {
     ];
 
     pub fn is_path_safe(target: &Path) -> bool {
+        if let Ok(meta) = fs::symlink_metadata(target) {
+            if meta.file_type().is_symlink() {
+                return false;
+            }
+        }
+
         let canonical = if target.exists() {
             match target.canonicalize() {
                 Ok(c) => c,
@@ -71,11 +77,14 @@ impl CleanerEngine {
         if let Ok(home) = std::env::var("HOME") {
             if !home.is_empty() {
                 let home_p = Path::new(&home);
-                if canonical == home_p
-                    || canonical.starts_with(home_p.join(".ssh"))
-                    || canonical.starts_with(home_p.join(".gnupg"))
-                {
-                    return false;
+                let home_canon = home_p.canonicalize().unwrap_or_else(|_| home_p.to_path_buf());
+                for base in [home_p, home_canon.as_path()] {
+                    if canonical == base
+                        || canonical.starts_with(base.join(".ssh"))
+                        || canonical.starts_with(base.join(".gnupg"))
+                    {
+                        return false;
+                    }
                 }
             }
         }
@@ -278,7 +287,8 @@ impl CleanerEngine {
                 || fname.starts_with("wayland-")
                 || fname.starts_with("pulse-")
                 || fname.starts_with("pipewire-")
-                || fname.starts_with("dbus-"))
+                || fname.starts_with("dbus-")
+                || fname.starts_with("mithrandir-"))
         {
             return false;
         }
@@ -326,9 +336,24 @@ impl CleanerEngine {
         if !Self::is_path_safe(path) || !path.exists() {
             return (0, 0);
         }
+        let Ok(root_meta) = fs::symlink_metadata(path) else {
+            return (0, 0);
+        };
+        if root_meta.file_type().is_symlink() {
+            return (0, 0);
+        }
+        #[cfg(unix)]
+        if path.starts_with("/tmp") || path.starts_with("/var/tmp") {
+            use std::os::unix::fs::MetadataExt;
+            let current_uid = unsafe { libc::geteuid() };
+            if root_meta.uid() != current_uid {
+                return (0, 0);
+            }
+        }
 
         WalkDir::new(path)
             .min_depth(1)
+            .follow_links(false)
             .into_iter()
             .filter_entry(|e| {
                 if e.depth() == 1 && e.file_type().is_dir() {
@@ -363,13 +388,26 @@ impl CleanerEngine {
 
             WalkDir::new(tmp)
                 .min_depth(1)
+                .follow_links(false)
                 .into_iter()
                 .filter_entry(|e| Self::is_safe_tmp_entry(e, current_uid))
                 .par_bridge()
                 .filter_map(|e| e.ok())
                 .filter(|e| e.file_type().is_file())
                 .map(|e| {
-                    let size = e.path().symlink_metadata().map(|m| m.len()).unwrap_or(0);
+                    let Ok(meta) = e.path().symlink_metadata() else {
+                        return (0, 0);
+                    };
+                    // Only remove /tmp files older than 1 hour to avoid deleting active locks/builds/downloads
+                    let is_stale = meta
+                        .modified()
+                        .ok()
+                        .and_then(|m| std::time::SystemTime::now().duration_since(m).ok())
+                        .is_some_and(|age| age.as_secs() >= 3600);
+                    if !is_stale {
+                        return (0, 0);
+                    }
+                    let size = meta.len();
                     if fs::remove_file(e.path()).is_ok() {
                         (size, 1usize)
                     } else {

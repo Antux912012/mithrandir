@@ -344,3 +344,67 @@ fn test_distro_family_conversion() {
     assert_eq!(DistroFamily::from(LinuxDistro::Alpine), DistroFamily::Alpine);
     assert_eq!(DistroFamily::from(LinuxDistro::NixOS), DistroFamily::Unknown);
 }
+
+#[test]
+fn test_btrfs_snapshot_name_validation() {
+    use mithrandir::BtrfsManager;
+
+    assert!(BtrfsManager::is_valid_snapshot_name("pre-upgrade_2026.12"));
+    assert!(!BtrfsManager::is_valid_snapshot_name(""));
+    assert!(!BtrfsManager::is_valid_snapshot_name("."));
+    assert!(!BtrfsManager::is_valid_snapshot_name(".."));
+    assert!(!BtrfsManager::is_valid_snapshot_name(".hidden"));
+    assert!(!BtrfsManager::is_valid_snapshot_name("-flag"));
+    assert!(!BtrfsManager::is_valid_snapshot_name("foo/../bar"));
+    assert!(!BtrfsManager::is_valid_snapshot_name("snap;rm -rf"));
+}
+
+#[test]
+fn test_package_uninstall_validation() {
+    use mithrandir::backend::packages::{PackageItem, PackageManager};
+
+    let make_pkg = |id: &str, pkg_type: &str, version: &str| PackageItem {
+        id: id.to_string(),
+        name: id.to_string(),
+        version: version.to_string(),
+        pkg_type: pkg_type.to_string(),
+        size_str: String::new(),
+        description: String::new(),
+    };
+
+    assert!(PackageManager::validate_uninstall_target(&make_pkg("firefox", "native", "130")).is_ok());
+    assert!(PackageManager::validate_uninstall_target(&make_pkg("systemd", "native", "255")).is_err());
+    assert!(PackageManager::validate_uninstall_target(&make_pkg("linux-image-6.8", "native", "6.8")).is_err());
+    assert!(PackageManager::validate_uninstall_target(&make_pkg("org.gnome.Calculator", "flatpak", "46")).is_ok());
+    assert!(PackageManager::validate_uninstall_target(&make_pkg("../evil", "flatpak", "1")).is_err());
+    assert!(PackageManager::validate_uninstall_target(&make_pkg("--option", "snap", "1")).is_err());
+    assert!(PackageManager::validate_uninstall_target(&make_pkg("ripgrep", "cargo", "14")).is_ok());
+    assert!(PackageManager::validate_uninstall_target(&make_pkg("bad pkg", "cargo", "1")).is_err());
+}
+
+#[test]
+fn test_host_bridge_which_native() {
+    use mithrandir::HostBridge;
+
+    assert!(HostBridge::which("sh").is_some());
+    assert!(HostBridge::which("definitely_nonexistent_binary_xyz_123").is_none());
+    assert!(HostBridge::which("").is_none());
+}
+
+#[test]
+fn test_coreboot_grub_cfg_sanitization() {
+    use mithrandir::{CorebootManager, CorebootPersonalisationConfig};
+
+    let cfg = CorebootPersonalisationConfig {
+        timeout: 5,
+        resolution: "1920x1080\ninsmod evil".to_string(),
+        bootsplash_image: Some("/boot/logo.jpg; rm -rf /".to_string()),
+        font_path: None,
+        color_normal: "white/black".to_string(),
+        color_highlight: "black/light-gray".to_string(),
+    };
+    let rendered = CorebootManager::generate_coreboot_grub_payload_cfg(&cfg);
+    assert!(!rendered.contains("\ninsmod evil"));
+    assert!(!rendered.contains("; rm -rf"));
+    assert!(rendered.contains("set gfxmode=1920x1080insmod evil"));
+}

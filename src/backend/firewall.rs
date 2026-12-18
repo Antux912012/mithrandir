@@ -374,6 +374,29 @@ impl FirewallManager {
                     });
                 }
             }
+            if let Ok((0, rich_out, _)) = HostBridge::run_command("firewall-cmd", &["--list-rich-rules"]) {
+                for line in rich_out.lines() {
+                    let rule = line.trim();
+                    if rule.is_empty() {
+                        continue;
+                    }
+                    let action = if rule.contains("accept") {
+                        "ALLOW"
+                    } else if rule.contains("reject") {
+                        "REJECT"
+                    } else {
+                        "DROP"
+                    };
+                    rules.push(FirewallRule {
+                        id: format!("rich:{}", rule),
+                        action: action.to_string(),
+                        direction: "IN".to_string(),
+                        target: rule.to_string(),
+                        source: "Rich Rule".to_string(),
+                        comment: "firewalld rich rule".to_string(),
+                    });
+                }
+            }
         }
 
         let default_incoming = match active_zone.as_deref() {
@@ -412,8 +435,12 @@ impl FirewallManager {
                 }
             }
             FirewallBackend::Firewalld => {
-                let action = if enable { "start" } else { "stop" };
-                let (code, _, err) = HostBridge::run_privileged(&["systemctl", action, "firewalld"])?;
+                let args = if enable {
+                    ["systemctl", "enable", "--now", "firewalld"]
+                } else {
+                    ["systemctl", "disable", "--now", "firewalld"]
+                };
+                let (code, _, err) = HostBridge::run_privileged(&args)?;
                 if code == 0 {
                     Ok(if enable { "firewalld enabled" } else { "firewalld disabled" }.to_string())
                 } else {
@@ -618,17 +645,26 @@ impl FirewallManager {
             }
             FirewallBackend::Firewalld => {
                 if let Some(port) = rule_id.strip_prefix("port:") {
+                    let Some((port_part, proto)) = port.split_once('/') else {
+                        return Err(format!("Invalid firewalld port specification: '{}'", port));
+                    };
+                    if proto != "tcp" && proto != "udp" {
+                        return Err(format!("Invalid firewalld protocol: '{}'", proto));
+                    }
+                    let colon_port = port_part.replace('-', ":");
+                    let validated_port = Self::validate_port_spec(&colon_port)?.replace(':', "-");
+                    let clean_port = format!("{}/{}", validated_port, proto);
                     let (code, _, err) = HostBridge::run_privileged(&[
                         "firewall-cmd",
                         "--permanent",
                         "--remove-port",
-                        port,
+                        &clean_port,
                     ])?;
                     if code == 0 {
                         let _ = HostBridge::run_privileged(&["firewall-cmd", "--reload"]);
-                        return Ok(format!("Removed firewalld port {}", port));
+                        return Ok(format!("Removed firewalld port {}", clean_port));
                     }
-                    return Err(format!("Failed to remove port {}: {}", port, err.trim()));
+                    return Err(format!("Failed to remove port {}: {}", clean_port, err.trim()));
                 }
                 if let Some(svc) = rule_id.strip_prefix("svc:") {
                     if !svc.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_') {
@@ -645,6 +681,28 @@ impl FirewallManager {
                         return Ok(format!("Removed firewalld service {}", svc));
                     }
                     return Err(format!("Failed to remove service {}: {}", svc, err.trim()));
+                }
+                if let Some(rich) = rule_id.strip_prefix("rich:") {
+                    let trimmed = rich.trim();
+                    if trimmed.is_empty()
+                        || trimmed.starts_with('-')
+                        || trimmed.contains('\n')
+                        || trimmed.contains('\r')
+                        || trimmed.contains('\0')
+                    {
+                        return Err("Invalid firewalld rich rule".to_string());
+                    }
+                    let (code, _, err) = HostBridge::run_privileged(&[
+                        "firewall-cmd",
+                        "--permanent",
+                        "--remove-rich-rule",
+                        trimmed,
+                    ])?;
+                    if code == 0 {
+                        let _ = HostBridge::run_privileged(&["firewall-cmd", "--reload"]);
+                        return Ok("Removed firewalld rich rule".to_string());
+                    }
+                    return Err(format!("Failed to remove rich rule: {}", err.trim()));
                 }
                 Err("Unsupported firewalld rule identifier".to_string())
             }

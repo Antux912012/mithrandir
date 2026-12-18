@@ -89,35 +89,91 @@ impl MithrandirWindow {
             .transition_duration(150)
             .build();
 
-        let page_dashboard = DashboardPage::build(Some(toast_overlay.clone()));
-        let page_cleaner = CleanerPage::build();
-        let page_ai = AIPage::build(Some(toast_overlay.clone()));
-        let page_kernel_power = KernelPowerPage::build(Some(toast_overlay.clone()));
-        let page_hardware = HardwarePage::build(Some(toast_overlay.clone()));
-        let page_processes = ProcessesPage::build();
-        let page_services = ServicesPage::build(Some(toast_overlay.clone()));
-        let page_autostart = AutostartPage::build();
-        let page_uninstaller = UninstallerPage::build();
-        let page_btrfs = BtrfsPage::build();
-        let page_desktop_opt = DesktopOptPage::build(Some(toast_overlay.clone()));
-        let page_gaming = GamingPage::build(Some(toast_overlay.clone()));
-        let page_network = NetworkPage::build(Some(toast_overlay.clone()));
-        let page_firmware = FirmwarePage::build(Some(toast_overlay.clone()));
-
-        stack.add_titled(&page_dashboard, Some("dashboard"), "Overview");
-        stack.add_titled(&page_cleaner, Some("cleaner"), "Smart Cleaner");
-        stack.add_titled(&page_ai, Some("ai"), "Elrond AI");
-        stack.add_titled(&page_kernel_power, Some("kernel_power"), "Kernel & Power");
-        stack.add_titled(&page_hardware, Some("hardware"), "Hardware");
-        stack.add_titled(&page_processes, Some("processes"), "Processes");
-        stack.add_titled(&page_services, Some("services"), "Services");
-        stack.add_titled(&page_autostart, Some("autostart"), "Startup Apps");
-        stack.add_titled(&page_uninstaller, Some("uninstaller"), "Uninstaller");
-        stack.add_titled(&page_btrfs, Some("btrfs"), "BTRFS Snapshots");
-        stack.add_titled(&page_desktop_opt, Some("desktop_opt"), "Desktop & Distro");
-        stack.add_titled(&page_gaming, Some("gaming"), "Gaming");
-        stack.add_titled(&page_network, Some("network"), "Networking");
-        stack.add_titled(&page_firmware, Some("firmware"), "Firmware & UEFI");
+        let built_pages: Rc<std::cell::RefCell<std::collections::HashSet<&'static str>>> =
+            Rc::new(std::cell::RefCell::new(std::collections::HashSet::new()));
+        let ensure_page: Rc<dyn Fn(&str)> = {
+            let stack_ref = stack.clone();
+            let toast_ref = toast_overlay.clone();
+            let built_ref = built_pages.clone();
+            Rc::new(move |id: &str| {
+                if built_ref.borrow().contains(id) {
+                    return;
+                }
+                match id {
+                    "dashboard" => {
+                        let p = DashboardPage::build(Some(toast_ref.clone()));
+                        stack_ref.add_titled(&p, Some("dashboard"), "Overview");
+                        built_ref.borrow_mut().insert("dashboard");
+                    }
+                    "cleaner" => {
+                        let p = CleanerPage::build();
+                        stack_ref.add_titled(&p, Some("cleaner"), "Smart Cleaner");
+                        built_ref.borrow_mut().insert("cleaner");
+                    }
+                    "ai" => {
+                        let p = AIPage::build(Some(toast_ref.clone()));
+                        stack_ref.add_titled(&p, Some("ai"), "Elrond AI");
+                        built_ref.borrow_mut().insert("ai");
+                    }
+                    "kernel_power" => {
+                        let p = KernelPowerPage::build(Some(toast_ref.clone()));
+                        stack_ref.add_titled(&p, Some("kernel_power"), "Kernel & Power");
+                        built_ref.borrow_mut().insert("kernel_power");
+                    }
+                    "hardware" => {
+                        let p = HardwarePage::build(Some(toast_ref.clone()));
+                        stack_ref.add_titled(&p, Some("hardware"), "Hardware");
+                        built_ref.borrow_mut().insert("hardware");
+                    }
+                    "processes" => {
+                        let p = ProcessesPage::build();
+                        stack_ref.add_titled(&p, Some("processes"), "Processes");
+                        built_ref.borrow_mut().insert("processes");
+                    }
+                    "services" => {
+                        let p = ServicesPage::build(Some(toast_ref.clone()));
+                        stack_ref.add_titled(&p, Some("services"), "Services");
+                        built_ref.borrow_mut().insert("services");
+                    }
+                    "autostart" => {
+                        let p = AutostartPage::build();
+                        stack_ref.add_titled(&p, Some("autostart"), "Startup Apps");
+                        built_ref.borrow_mut().insert("autostart");
+                    }
+                    "uninstaller" => {
+                        let p = UninstallerPage::build();
+                        stack_ref.add_titled(&p, Some("uninstaller"), "Uninstaller");
+                        built_ref.borrow_mut().insert("uninstaller");
+                    }
+                    "btrfs" => {
+                        let p = BtrfsPage::build();
+                        stack_ref.add_titled(&p, Some("btrfs"), "BTRFS Snapshots");
+                        built_ref.borrow_mut().insert("btrfs");
+                    }
+                    "desktop_opt" => {
+                        let p = DesktopOptPage::build(Some(toast_ref.clone()));
+                        stack_ref.add_titled(&p, Some("desktop_opt"), "Desktop & Distro");
+                        built_ref.borrow_mut().insert("desktop_opt");
+                    }
+                    "gaming" => {
+                        let p = GamingPage::build(Some(toast_ref.clone()));
+                        stack_ref.add_titled(&p, Some("gaming"), "Gaming");
+                        built_ref.borrow_mut().insert("gaming");
+                    }
+                    "network" => {
+                        let p = NetworkPage::build(Some(toast_ref.clone()));
+                        stack_ref.add_titled(&p, Some("network"), "Networking");
+                        built_ref.borrow_mut().insert("network");
+                    }
+                    "firmware" => {
+                        let p = FirmwarePage::build(Some(toast_ref.clone()));
+                        stack_ref.add_titled(&p, Some("firmware"), "Firmware & UEFI");
+                        built_ref.borrow_mut().insert("firmware");
+                    }
+                    _ => {}
+                }
+            })
+        };
 
         content_toolbar.set_content(Some(&stack));
         let content_nav_page = NavigationPage::builder()
@@ -342,6 +398,7 @@ impl MithrandirWindow {
             let nav_page_for_nav = content_nav_page.clone();
             let split_for_nav = split_view.clone();
             let nav_items_lookup = nav_items_rc.clone();
+            let ensure_for_nav = ensure_page.clone();
 
             list_box.connect_row_selected(move |_, row_opt| {
                 if let Some(row) = row_opt {
@@ -349,6 +406,7 @@ impl MithrandirWindow {
                     if let Some((_, id, label, subtitle)) =
                         nav_items_lookup.iter().find(|(_, id, _, _)| *id == row_id.as_str())
                     {
+                        ensure_for_nav(id);
                         stack_for_nav.set_visible_child_name(id);
                         title_for_nav.set_title(label);
                         title_for_nav.set_subtitle(subtitle);
@@ -364,6 +422,7 @@ impl MithrandirWindow {
         // Select first visible item at startup
         for (row, id, label, subtitle) in nav_items_rc.iter() {
             if !initial_settings.disabled_tabs.iter().any(|t| t == id) {
+                ensure_page(id);
                 list_box.select_row(Some(row));
                 stack.set_visible_child_name(id);
                 content_title.set_title(label);
@@ -443,12 +502,14 @@ impl MithrandirWindow {
         let win_weak = window.downgrade();
         let nav_items_for_pref = nav_items_rc.clone();
         let list_box_for_pref = list_box.clone();
-        let stack_for_pref = stack.clone();
+        let st_for_pref = stack.clone();
+        let ensure_for_pref = ensure_page.clone();
         pref_btn.connect_clicked(move |_| {
             if let Some(win) = win_weak.upgrade() {
                 let nav_ref = nav_items_for_pref.clone();
                 let lb_ref = list_box_for_pref.clone();
-                let st_ref = stack_for_pref.clone();
+                let st_ref = st_for_pref.clone();
+                let ens_ref = ensure_for_pref.clone();
                 let dlg = PreferencesDialog::build(&win, move || {
                     let cfg = AppSettings::get();
                     let mut first_visible = None;
@@ -462,6 +523,7 @@ impl MithrandirWindow {
                     if let Some(selected) = lb_ref.selected_row() {
                         if !selected.is_visible() {
                             if let Some((first_row, first_id)) = first_visible {
+                                ens_ref(first_id);
                                 lb_ref.select_row(Some(&first_row));
                                 st_ref.set_visible_child_name(first_id);
                             }

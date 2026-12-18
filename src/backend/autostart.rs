@@ -75,15 +75,23 @@ impl AutostartManager {
         let legacy_path = dir.join("io.github.antonio.Mithrandir.desktop");
 
         if enabled {
-            let content = "[Desktop Entry]\n\
-                           Type=Application\n\
-                           Name=Mithrandir\n\
-                           Comment=Start Mithrandir in background on login\n\
-                           Exec=mithrandir --keep-alive\n\
-                           Icon=io.github.antux912012.Mithrandir\n\
-                           Terminal=false\n\
-                           Hidden=false\n\
-                           X-GNOME-Autostart-enabled=true\n";
+            let exec_cmd = if crate::backend::host_bridge::HostBridge::is_flatpak() {
+                "flatpak run io.github.antux912012.Mithrandir --keep-alive"
+            } else {
+                "mithrandir --keep-alive"
+            };
+            let content = format!(
+                "[Desktop Entry]\n\
+                 Type=Application\n\
+                 Name=Mithrandir\n\
+                 Comment=Start Mithrandir in background on login\n\
+                 Exec={}\n\
+                 Icon=io.github.antux912012.Mithrandir\n\
+                 Terminal=false\n\
+                 Hidden=false\n\
+                 X-GNOME-Autostart-enabled=true\n",
+                exec_cmd
+            );
             fs::write(path, content).map_err(|e| e.to_string())?;
             if legacy_path.exists() {
                 let _ = fs::remove_file(legacy_path);
@@ -201,29 +209,55 @@ impl AutostartManager {
 
         let mut lines: Vec<String> = content
             .lines()
-            .filter(|l| !l.starts_with("Hidden=") && !l.starts_with("X-GNOME-Autostart-enabled="))
+            .filter(|l| {
+                let t = l.trim_start();
+                !t.starts_with("Hidden=") && !t.starts_with("X-GNOME-Autostart-enabled=")
+            })
             .map(|s| s.to_string())
             .collect();
 
-        if enable {
-            lines.push("Hidden=false".to_string());
-            lines.push("X-GNOME-Autostart-enabled=true".to_string());
+        let (hidden_line, gnome_line) = if enable {
+            ("Hidden=false".to_string(), "X-GNOME-Autostart-enabled=true".to_string())
         } else {
-            lines.push("Hidden=true".to_string());
-            lines.push("X-GNOME-Autostart-enabled=false".to_string());
+            ("Hidden=true".to_string(), "X-GNOME-Autostart-enabled=false".to_string())
+        };
+
+        if let Some(pos) = lines.iter().position(|l| l.trim() == "[Desktop Entry]") {
+            lines.insert(pos + 1, gnome_line);
+            lines.insert(pos + 1, hidden_line);
+        } else {
+            lines.push(hidden_line);
+            lines.push(gnome_line);
         }
 
         fs::write(user_file, lines.join("\n") + "\n").map_err(|e| e.to_string())
     }
 
     pub fn add_entry(name: &str, exec: &str, comment: &str) -> Result<(), String> {
+        let sanitize = |s: &str| -> String {
+            s.chars()
+                .filter(|c| !matches!(c, '\r' | '\n' | '\0'))
+                .collect::<String>()
+        };
+        let clean_name = sanitize(name).trim().to_string();
+        let clean_exec = sanitize(exec).trim().to_string();
+        let clean_comment = sanitize(comment).trim().to_string();
+
+        if clean_name.is_empty() || clean_exec.is_empty() {
+            return Err("Name and Exec must not be empty".to_string());
+        }
+
+        let safe_name: String = clean_name
+            .chars()
+            .map(|c| if c.is_ascii_alphanumeric() { c } else { '_' })
+            .collect();
+        if !safe_name.chars().any(|c| c.is_ascii_alphanumeric()) {
+            return Err("Entry name must contain at least one alphanumeric character".to_string());
+        }
+
         let user_dir = Self::require_user_autostart_dir()?;
         fs::create_dir_all(&user_dir).map_err(|e| e.to_string())?;
 
-        let safe_name: String = name
-            .chars()
-            .map(|c| if c.is_alphanumeric() { c } else { '_' })
-            .collect();
         let file_path = user_dir.join(format!("{}.desktop", safe_name));
 
         let content = format!(
@@ -235,7 +269,7 @@ impl AutostartManager {
              Terminal=false\n\
              Hidden=false\n\
              X-GNOME-Autostart-enabled=true\n",
-            name, exec, comment
+            clean_name, clean_exec, clean_comment
         );
 
         fs::write(file_path, content).map_err(|e| e.to_string())

@@ -86,7 +86,7 @@ impl AIOptimizerEngine {
                 title: "Enable CachyOS BORE Scheduler".to_string(),
                 description: "BORE dynamically prioritizes interactive GUI processes to reduce desktop latency and micro-stutter.".to_string(),
                 severity: "recommendation".to_string(),
-                proposed_command: Some("echo 1 | sudo tee /proc/sys/kernel/sched_bore".to_string()),
+                proposed_command: Some("sudo mithrandir --apply-kernel-state --bore 1".to_string()),
                 is_safe: true,
             });
         }
@@ -97,7 +97,7 @@ impl AIOptimizerEngine {
                 title: "Elevate CPU Frequency Governor".to_string(),
                 description: "CPU load exceeds 60% while governor is set to powersave. Switching to performance or schedutil improves throughput.".to_string(),
                 severity: "info".to_string(),
-                proposed_command: Some("echo performance | sudo tee /sys/devices/system/cpu/cpu*/cpufreq/scaling_governor".to_string()),
+                proposed_command: Some("sudo mithrandir --apply-kernel-state --governor performance".to_string()),
                 is_safe: true,
             });
         }
@@ -109,7 +109,7 @@ impl AIOptimizerEngine {
                 title: "Trim Standby Memory Buffers".to_string(),
                 description: format!("RAM utilization is at {:.1}%. Reclaiming pagecache will prevent background swap thrashing.", mem.percent),
                 severity: "warning".to_string(),
-                proposed_command: Some("sync && echo 3 | sudo tee /proc/sys/vm/drop_caches".to_string()),
+                proposed_command: Some("mithrandir --smart-boost".to_string()),
                 is_safe: true,
             });
         }
@@ -139,7 +139,7 @@ impl AIOptimizerEngine {
                 title: "Clean Volatile User Temp Files".to_string(),
                 description: format!("Over {:.0}MB of temporary volatile files detected in /tmp.", tmp_mb),
                 severity: "info".to_string(),
-                proposed_command: Some("rm -rf /tmp/stremio-cache /tmp/tracker-* 2>/dev/null || true".to_string()),
+                proposed_command: Some("mithrandir --smart-boost".to_string()),
                 is_safe: true,
             });
         }

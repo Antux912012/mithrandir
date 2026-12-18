@@ -92,12 +92,21 @@ static OS_DETAILS_CACHE: std::sync::OnceLock<OsDetails> = std::sync::OnceLock::n
 pub fn detect_os() -> OsDetails {
     OS_DETAILS_CACHE
         .get_or_init(|| {
-            let candidates = [
-                "/etc/os-release",
-                "/usr/lib/os-release",
-                "/run/host/etc/os-release",
-                "/run/host/usr/lib/os-release",
-            ];
+            let candidates: [&str; 4] = if std::path::Path::new("/.flatpak-info").exists() {
+                [
+                    "/run/host/etc/os-release",
+                    "/run/host/usr/lib/os-release",
+                    "/etc/os-release",
+                    "/usr/lib/os-release",
+                ]
+            } else {
+                [
+                    "/etc/os-release",
+                    "/usr/lib/os-release",
+                    "/run/host/etc/os-release",
+                    "/run/host/usr/lib/os-release",
+                ]
+            };
 
             for path in &candidates {
                 if let Ok(content) = fs::read_to_string(path) {
@@ -186,24 +195,17 @@ pub fn install_udev_rule() -> Result<String, String> {
         return Ok(format!("Successfully installed udev rule to {}", target_path));
     }
 
-    // Fall back to pkexec
-    let script = format!(
-        "mkdir -p /etc/udev/rules.d && cat << 'EOF' > {}\n{}\nEOF\nudevadm control --reload 2>/dev/null || true",
-        target_path,
-        rule_content
-    );
+    // Fall back to pkexec via HostBridge (no shell interpolation, Flatpak-compatible)
+    let _ = crate::backend::host_bridge::HostBridge::run_privileged(&["mkdir", "-p", "/etc/udev/rules.d"]);
+    let (code, _, stderr) = crate::backend::host_bridge::HostBridge::run_privileged_with_stdin(
+        &["tee", target_path],
+        &rule_content,
+    )?;
 
-    let output = std::process::Command::new("pkexec")
-        .arg("sh")
-        .arg("-c")
-        .arg(&script)
-        .output()
-        .map_err(|e| format!("Failed to run pkexec: {}", e))?;
-
-    if output.status.success() {
+    if code == 0 {
+        let _ = crate::backend::host_bridge::HostBridge::run_privileged(&["udevadm", "control", "--reload"]);
         Ok(format!("Successfully installed udev rule to {}", target_path))
     } else {
-        let err = String::from_utf8_lossy(&output.stderr);
-        Err(format!("Failed to install udev rule: {}", err.trim()))
+        Err(format!("Failed to install udev rule: {}", stderr.trim()))
     }
 }

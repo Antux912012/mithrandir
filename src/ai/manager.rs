@@ -128,6 +128,12 @@ impl AiEngineManager {
             let _ = fs::create_dir_all(parent);
         }
         if let Ok(content) = serde_json::to_string_pretty(store) {
+            let tmp_name = format!(
+                ".{}.tmp.{}",
+                path.file_name().and_then(|n| n.to_str()).unwrap_or("ai_profiles.json"),
+                std::process::id()
+            );
+            let tmp_path = path.with_file_name(tmp_name);
             #[cfg(unix)]
             {
                 use std::io::Write;
@@ -137,15 +143,25 @@ impl AiEngineManager {
                     .write(true)
                     .truncate(true)
                     .mode(0o600)
-                    .open(&path)
+                    .open(&tmp_path)
                 {
-                    let _ = file.write_all(content.as_bytes());
-                    let _ = fs::set_permissions(&path, fs::Permissions::from_mode(0o600));
+                    if file.write_all(content.as_bytes()).is_ok() && file.sync_all().is_ok() {
+                        let _ = fs::set_permissions(&tmp_path, fs::Permissions::from_mode(0o600));
+                        if fs::rename(&tmp_path, &path).is_err() {
+                            let _ = fs::remove_file(&tmp_path);
+                        }
+                    } else {
+                        let _ = fs::remove_file(&tmp_path);
+                    }
                 }
             }
             #[cfg(not(unix))]
             {
-                let _ = fs::write(&path, content);
+                if fs::write(&tmp_path, content).is_ok() {
+                    if fs::rename(&tmp_path, &path).is_err() {
+                        let _ = fs::remove_file(&tmp_path);
+                    }
+                }
             }
         }
     }
@@ -216,9 +232,7 @@ impl AiEngineManager {
             cfg.ai_provider = profile.provider.clone();
             cfg.ai_endpoint = profile.base_url.clone();
             cfg.ai_model = profile.model.clone();
-            if !profile.api_key.is_empty() {
-                cfg.ai_api_key = profile.api_key.clone();
-            }
+            cfg.ai_api_key = profile.api_key.clone();
         });
 
         Ok(profile)

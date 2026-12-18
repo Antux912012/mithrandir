@@ -283,7 +283,7 @@ impl SystemMonitor {
         }
         static HAS_NVIDIA_SMI: OnceLock<bool> = OnceLock::new();
         static DRM_CARDS: OnceLock<Vec<DrmCardMeta>> = OnceLock::new();
-        static NVIDIA_CACHE: OnceLock<Mutex<(Instant, Vec<GpuInfo>)>> = OnceLock::new();
+        static NVIDIA_CACHE: OnceLock<Mutex<Option<(Instant, Vec<GpuInfo>)>>> = OnceLock::new();
 
         let cards = DRM_CARDS.get_or_init(|| {
             let mut list = Vec::new();
@@ -368,11 +368,12 @@ impl SystemMonitor {
             && !nvidia_suspended
             && *HAS_NVIDIA_SMI.get_or_init(|| HostBridge::which("nvidia-smi").is_some())
         {
-            let cache_mutex = NVIDIA_CACHE.get_or_init(|| {
-                Mutex::new((Instant::now() - Duration::from_secs(60), Vec::new()))
-            });
+            let cache_mutex = NVIDIA_CACHE.get_or_init(|| Mutex::new(None));
             let mut cache = cache_mutex.lock().unwrap_or_else(|e| e.into_inner());
-            if cache.0.elapsed() >= Duration::from_secs(12) {
+            let needs_refresh = cache
+                .as_ref()
+                .is_none_or(|(ts, _)| ts.elapsed() >= Duration::from_secs(12));
+            if needs_refresh {
                 let mut fresh = Vec::new();
                 if let Ok((code, stdout, _)) = HostBridge::run_command(
                     "nvidia-smi",
@@ -396,9 +397,11 @@ impl SystemMonitor {
                         }
                     }
                 }
-                *cache = (Instant::now(), fresh);
+                *cache = Some((Instant::now(), fresh));
             }
-            gpus.extend(cache.1.clone());
+            if let Some((_, ref cached_gpus)) = *cache {
+                gpus.extend(cached_gpus.clone());
+            }
         }
 
         let has_nvidia_smi = !gpus.is_empty();

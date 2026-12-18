@@ -22,7 +22,7 @@ impl ProcessManager {
     /// Lists active system processes with accurate instantaneous CPU% and RSS MB.
     pub fn list_processes() -> Vec<ProcessItem> {
         // Attempt fast and accurate host ps inspection
-        if let Ok((code, stdout, _)) = HostBridge::run_command("ps", &["-eo", "pid,user,%cpu,%mem,rss,comm,args", "--sort=-%mem"]) {
+        if let Ok((code, stdout, _)) = HostBridge::run_command("ps", &["-eo", "pid,user,%cpu,%mem,rss,args", "--sort=-%mem"]) {
             if code == 0 && !stdout.trim().is_empty() {
                 let mut list = Vec::new();
                 for (idx, line) in stdout.lines().enumerate() {
@@ -37,12 +37,14 @@ impl ProcessManager {
                             let mem_pct = parts[3].parse::<f32>().unwrap_or(0.0);
                             let rss_kb = parts[4].parse::<f64>().unwrap_or(0.0);
                             let mem_mb = (rss_kb / 1024.0 * 10.0).round() / 10.0;
-                            let name = parts[5].to_string();
-                            let cmd = if parts.len() > 6 {
-                                parts[6..].join(" ")
-                            } else {
-                                name.clone()
-                            };
+                            let cmd = parts[5..].join(" ");
+                            let first_arg = parts[5].trim_end_matches(':');
+                            let name = std::path::Path::new(first_arg)
+                                .file_name()
+                                .and_then(|n| n.to_str())
+                                .filter(|s| !s.is_empty())
+                                .unwrap_or(first_arg)
+                                .to_string();
 
                             list.push(ProcessItem {
                                 pid,
@@ -114,7 +116,7 @@ impl ProcessManager {
     }
 
     pub fn kill_process(pid: u32, force: bool) -> Result<(), String> {
-        if pid <= 1 {
+        if pid <= 1 || pid == std::process::id() {
             return Err(format!("Refusing to signal protected PID {}", pid));
         }
         let raw_pid = i32::try_from(pid)
@@ -124,14 +126,18 @@ impl ProcessManager {
         if ret == 0 {
             Ok(())
         } else {
-            // Attempt privileged kill via HostBridge
+            let err = std::io::Error::last_os_error();
+            if err.raw_os_error() != Some(libc::EPERM) {
+                return Err(format!("Could not terminate process {}: {}", pid, err));
+            }
+            // Attempt privileged kill via HostBridge only on EPERM
             let flag = if force { "-9" } else { "-15" };
             let pid_str = pid.to_string();
-            let (code, _, err) = HostBridge::run_privileged(&["kill", flag, &pid_str])?;
+            let (code, _, stderr) = HostBridge::run_privileged(&["kill", flag, &pid_str])?;
             if code == 0 {
                 Ok(())
             } else {
-                Err(format!("Could not terminate process {}: {}", pid, err))
+                Err(format!("Could not terminate process {}: {}", pid, stderr))
             }
         }
     }

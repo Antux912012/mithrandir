@@ -1,6 +1,6 @@
 use std::fs;
 use std::path::{Path, PathBuf};
-use std::process::{Child, Command, Stdio};
+use std::process::{Child, Stdio};
 use std::sync::{Mutex, OnceLock};
 use serde::{Deserialize, Serialize};
 use crate::backend::host_bridge::HostBridge;
@@ -263,6 +263,8 @@ impl ElrondOptimizer {
             "4096".to_string(),
             "-np".to_string(),
             "1".to_string(),
+            "--host".to_string(),
+            "127.0.0.1".to_string(),
             "--port".to_string(),
             port.to_string(),
         ];
@@ -396,11 +398,8 @@ impl ElrondEngineController {
                 return Some(c.clone());
             }
         }
-        if let Ok((0, stdout, _)) = HostBridge::run_command("which", &["llama-server"]) {
-            let p = stdout.trim();
-            if !p.is_empty() {
-                return Some(p.to_string());
-            }
+        if let Some(p) = HostBridge::which("llama-server") {
+            return Some(p);
         }
         None
     }
@@ -466,9 +465,10 @@ impl ElrondEngineController {
 
         let probe = ElrondHardwareProbe::probe();
         let args = ElrondOptimizer::build_optimized_args(model_path, &probe, mode, Self::DEFAULT_PORT);
+        let arg_refs: Vec<&str> = args.iter().map(|s| s.as_str()).collect();
 
-        let child = Command::new(&bin)
-            .args(&args)
+        let mut cmd = HostBridge::wrap_command(&bin, &arg_refs);
+        let child = cmd
             .stdout(Stdio::null())
             .stderr(Stdio::null())
             .spawn()

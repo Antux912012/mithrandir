@@ -8,23 +8,43 @@ cd "${ROOT_DIR}"
 
 VERSION=$(grep -m1 '^version' "${ROOT_DIR}/Cargo.toml" | sed -E 's/.*"([^"]+)".*/\1/')
 APP_ID="io.github.antux912012.Mithrandir"
-HOST_ARCH=$(uname -m)
-if [[ "${HOST_ARCH}" == "aarch64" || "${HOST_ARCH}" == "arm64" ]]; then
+TARGET_ARCH="${1:-}"
+if [[ "${TARGET_ARCH}" == "--arch" ]]; then
+  TARGET_ARCH="${2:-}"
+fi
+if [[ -z "${TARGET_ARCH}" ]]; then
+  HOST_ARCH=$(uname -m)
+  if [[ "${HOST_ARCH}" == "aarch64" || "${HOST_ARCH}" == "arm64" ]]; then
+    TARGET_ARCH="arm64"
+  else
+    TARGET_ARCH="amd64"
+  fi
+fi
+
+if [[ "${TARGET_ARCH}" == "aarch64" || "${TARGET_ARCH}" == "arm64" ]]; then
   DEB_ARCH="arm64"
+  RUST_TARGET="aarch64-unknown-linux-gnu"
+  BIN_PATH="${ROOT_DIR}/target/${RUST_TARGET}/release/mithrandir"
+  RUST_IMAGE="localhost/mithrandir-arm64-builder:latest"
+  CARGO_CMD="PKG_CONFIG_ALLOW_CROSS=1 PKG_CONFIG_PATH=/usr/lib/aarch64-linux-gnu/pkgconfig CARGO_TARGET_AARCH64_UNKNOWN_LINUX_GNU_LINKER=aarch64-linux-gnu-gcc cargo build --release --features gui --target ${RUST_TARGET}"
 else
   DEB_ARCH="amd64"
+  RUST_TARGET=""
+  BIN_PATH="${ROOT_DIR}/target/release/mithrandir"
+  RUST_IMAGE="localhost/mithrandir-rust-builder:latest"
+  CARGO_CMD="cargo build --release --features gui"
 fi
 DEB_NAME="mithrandir_${VERSION}_${DEB_ARCH}.deb"
-PKG_DIR="${ROOT_DIR}/target/pkg-deb"
+PKG_DIR="${ROOT_DIR}/target/pkg-deb-${DEB_ARCH}"
 
 echo "==> Building Mithrandir Debian package (${DEB_NAME})..."
 
-if [[ ! -f "${ROOT_DIR}/target/release/mithrandir" ]]; then
-  echo "==> Compiling release binary..."
-  podman run --rm --network=none --userns=keep-id \
-    -v mithrandir-cargo-cache:/var/tmp/cargo:Z -e CARGO_HOME=/var/tmp/cargo \
-    -v "${ROOT_DIR}:/workspace:Z" -w /workspace localhost/dev-fedora \
-    cargo build --release --features gui
+if [[ ! -f "${BIN_PATH}" ]]; then
+  echo "==> Compiling release binary (${DEB_ARCH})..."
+  podman run --rm --network=none \
+    -v /run/media/antonio/DevDisk/Projects/.cargo-podman-cache:/root/.cargo \
+    -v "${ROOT_DIR}:/workspace" -w /workspace "${RUST_IMAGE}" \
+    bash -c "${CARGO_CMD}"
 fi
 
 rm -rf "${PKG_DIR}"
@@ -37,7 +57,7 @@ mkdir -p "${PKG_DIR}/usr/share/polkit-1/actions"
 mkdir -p "${PKG_DIR}/usr/lib/udev/rules.d"
 mkdir -p "${PKG_DIR}/usr/share/icons/hicolor"
 
-install -m 755 "${ROOT_DIR}/target/release/mithrandir" "${PKG_DIR}/usr/bin/mithrandir"
+install -m 755 "${BIN_PATH}" "${PKG_DIR}/usr/bin/mithrandir"
 install -m 644 "${ROOT_DIR}/data/${APP_ID}.desktop" "${PKG_DIR}/usr/share/applications/${APP_ID}.desktop"
 install -m 644 "${ROOT_DIR}/data/${APP_ID}.gschema.xml" "${PKG_DIR}/usr/share/glib-2.0/schemas/${APP_ID}.gschema.xml"
 install -m 644 "${ROOT_DIR}/data/${APP_ID}.metainfo.xml" "${PKG_DIR}/usr/share/metainfo/${APP_ID}.metainfo.xml"
@@ -59,9 +79,9 @@ Description: Native GTK4 & Libadwaita GNU/Linux System Optimizer & Cleaner
  BORE scheduler manager, and hardware power utility written in Rust.
 EOF
 
-podman run --rm --network=none --userns=keep-id \
-  -v "${ROOT_DIR}:/workspace:Z" -w /workspace localhost/dev-debian \
-  dpkg-deb --build --root-owner-group "target/pkg-deb" "${DEB_NAME}"
+podman run --rm --network=none \
+  -v "${ROOT_DIR}:/workspace" -w /workspace localhost/mithrandir-rust-builder:latest \
+  dpkg-deb --build --root-owner-group "target/pkg-deb-${DEB_ARCH}" "${DEB_NAME}"
 
 echo "==> Debian package generated successfully at:"
 echo "    ${ROOT_DIR}/${DEB_NAME}"

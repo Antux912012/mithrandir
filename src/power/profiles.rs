@@ -94,7 +94,11 @@ fn write_online_cpu_cpufreq(cpu_dir: &Path, attr: &str, value: &str) -> Result<(
 }
 
 pub fn set_governor_at(cpu_dir: &Path, governor: &str) -> Result<(), String> {
-    write_online_cpu_cpufreq(cpu_dir, "scaling_governor", governor)
+    let trimmed = governor.trim();
+    if !crate::power::coordinator::is_valid_sysfs_token(trimmed) {
+        return Err(format!("Invalid CPU governor token: '{}'", trimmed));
+    }
+    write_online_cpu_cpufreq(cpu_dir, "scaling_governor", trimmed)
 }
 
 // ================= ENERGY PERFORMANCE PREFERENCE (EPP) =================
@@ -187,7 +191,11 @@ pub fn set_epp(epp: &str) -> Result<(), String> {
 }
 
 pub fn set_epp_at(cpu_dir: &Path, epp: &str) -> Result<(), String> {
-    write_online_cpu_cpufreq(cpu_dir, "energy_performance_preference", epp)
+    let trimmed = epp.trim();
+    if !crate::power::coordinator::is_valid_sysfs_token(trimmed) {
+        return Err(format!("Invalid EPP token: '{}'", trimmed));
+    }
+    write_online_cpu_cpufreq(cpu_dir, "energy_performance_preference", trimmed)
 }
 
 // ================= CPU TURBO BOOST =================
@@ -283,8 +291,12 @@ pub fn set_aspm_policy(policy: &str) -> Result<(), String> {
 }
 
 pub fn set_aspm_policy_at(aspm_path: &Path, policy: &str) -> Result<(), String> {
+    let trimmed = policy.trim();
+    if !crate::power::coordinator::is_valid_sysfs_token(trimmed) {
+        return Err(format!("Invalid PCIe ASPM policy token: '{}'", trimmed));
+    }
     if aspm_path.exists() {
-        fs::write(aspm_path, policy.trim())
+        fs::write(aspm_path, trimmed)
             .map_err(|e| format!("Failed to write PCIe ASPM policy to {}: {}", aspm_path.display(), e))
     } else {
         Ok(()) // Gracefully ignore if ASPM tunable does not exist

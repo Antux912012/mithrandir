@@ -35,9 +35,10 @@ fn test_safety_guard_allows_safe_linux_commands() {
         "free -h",
         "ss -tulnp",
         "journalctl -p 3 -xb -n 30 --no-pager",
-        "find ~ -type f -size +100M -exec ls -lh {} + 2>/dev/null",
+        "find ~ -type f -size +100M",
         "cat /proc/sys/kernel/sched_bore",
-        "echo 1 | sudo tee /proc/sys/kernel/sched_bore",
+        "sudo mithrandir --apply-kernel-state --bore 1",
+        "mithrandir --smart-boost",
     ];
 
     for cmd in safe_cmds {

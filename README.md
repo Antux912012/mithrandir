@@ -30,6 +30,8 @@
 
 > [!NOTE]
 > **What's New in v1.7.0:**
+> - 🔒 **Security & Reliability Hardening**: Enforced strict Polkit `--apply-kernel-state` privilege scoping + sysfs token validation, shell-free `SafetyGuard` command execution, symlink-safe `/tmp` & Flatpak cache cleaning, `127.0.0.1`-bound Elrond `llama-server` with graceful shutdown, lazy tab construction, atomic `0600` settings/profile writes, and `EPERM`-gated process signaling.
+> - 📦 **Full Multi-Arch (`x86_64` & `aarch64`) + NixOS Flake**: Added native `aarch64` / `arm64` packaging support across `.deb`, `.rpm`, `.flatpak`, AUR `PKGBUILD`, Snap (`snapcraft.yaml`), and `flake.nix` (`x86_64-linux` & `aarch64-linux`).
 > - 🔇 **Startup Screen Reader Fix**: Fixed `detect_orca_runtime()` accidentally invoking `/usr/bin/orca` (GNOME Screen Reader) instead of the Orca AI CLI shim (`orca-ide`).
 > - 💻 **Intel 4th Gen (Haswell) → Core Ultra Consistency**: Added Intel `xe` GPU frequency load telemetry, `i915` `gt_act_freq_mhz` probing, Haswell `DDR3/DDR3L` & pre-HWP EPP handling, Core Ultra `(TM)` memory detection, and `Package id 0` single-file thermal polling.
 > - 🔥 **AMD, ZRAM & MGLRU Tuning**: Added Ryzen X3D 3D V-Cache switching (`amd_x3d_mode`), `amdgpu` VRAM telemetry, distro-agnostic **ZRAM-aware VM tuning**, and **Multi-Gen LRU (MGLRU)** support.
@@ -111,31 +113,45 @@ When packaged as a Flatpak (`io.github.antux912012.Mithrandir`), Mithrandir requ
 
 Pre-built standalone packages are ready in the repository root:
 
-### Flatpak Bundle (`.flatpak`)
+### Flatpak Bundle (`.flatpak` — `x86_64` & `aarch64`)
 Install the sandboxed single-file bundle:
 ```bash
-flatpak install --user mithrandir_1.3.1.flatpak
+# x86_64 (amd64)
+flatpak install --user mithrandir_1.7.0_x86_64.flatpak
+
+# aarch64 (arm64)
+flatpak install --user mithrandir_1.7.0_aarch64.flatpak
 ```
 Run via Flatpak:
 ```bash
 flatpak run io.github.antux912012.Mithrandir
 ```
 
-### Debian / Ubuntu Package (`.deb`)
+### Debian / Ubuntu Package (`.deb` — `amd64` & `arm64`)
 ```bash
-sudo dpkg -i mithrandir_1.3.1_amd64.deb
+# x86_64 (amd64)
+sudo dpkg -i mithrandir_1.7.0_amd64.deb
+
+# aarch64 (arm64)
+sudo dpkg -i mithrandir_1.7.0_arm64.deb
 ```
 
-### Fedora / RHEL / openSUSE Package (`.rpm`)
+### Fedora / RHEL / openSUSE Package (`.rpm` — `x86_64` & `aarch64`)
 ```bash
-sudo dnf install ./mithrandir-1.3.1-1.x86_64.rpm
+# x86_64
+sudo dnf install ./mithrandir-1.7.0-1.x86_64.rpm
+
+# aarch64
+sudo dnf install ./mithrandir-1.7.0-1.aarch64.rpm
 ```
 
-### AppImage (`.AppImage`)
-Run instantly on any modern GNU/Linux distribution:
+### NixOS / Nix Flakes (`x86_64-linux` & `aarch64-linux`)
 ```bash
-chmod +x ./mithrandir-1.3.1-x86_64.AppImage
-./mithrandir-1.3.1-x86_64.AppImage
+# Run directly without installing
+nix run github:Antux912012/mithrandir
+
+# Or build from local checkout
+nix build .#default
 ```
 
 ### Arch Linux / CachyOS (AUR)

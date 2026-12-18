@@ -5,6 +5,12 @@ use std::env;
 
 fn main() {
     let args: Vec<String> = env::args().collect();
+    let is_pkexec = env::var_os("PKEXEC_UID").is_some();
+
+    if is_pkexec && args.get(1).map(|s| s.as_str()) != Some("--apply-kernel-state") {
+        eprintln!("❌ Security error: privileged pkexec invocation only permits --apply-kernel-state.");
+        std::process::exit(1);
+    }
 
     if args.iter().any(|a| a == "--apply-kernel-state") {
         let mut bore: Option<bool> = None;
@@ -12,13 +18,22 @@ fn main() {
         let mut epp: Option<String> = None;
         let mut boost: Option<bool> = None;
         let mut aspm: Option<String> = None;
-        let persist = args.iter().any(|a| a == "--persist");
+        let mut persist = false;
 
         let mut i = 1;
         while i < args.len() {
             match args[i].as_str() {
+                "--apply-kernel-state" => {}
+                "--persist" => {
+                    persist = true;
+                }
                 "--bore" if i + 1 < args.len() => {
-                    bore = Some(args[i + 1] == "1");
+                    let v = args[i + 1].as_str();
+                    if v != "0" && v != "1" {
+                        eprintln!("❌ Invalid --bore value '{}': expected 0 or 1", v);
+                        std::process::exit(1);
+                    }
+                    bore = Some(v == "1");
                     i += 1;
                 }
                 "--governor" if i + 1 < args.len() => {
@@ -30,14 +45,22 @@ fn main() {
                     i += 1;
                 }
                 "--boost" if i + 1 < args.len() => {
-                    boost = Some(args[i + 1] == "1");
+                    let v = args[i + 1].as_str();
+                    if v != "0" && v != "1" {
+                        eprintln!("❌ Invalid --boost value '{}': expected 0 or 1", v);
+                        std::process::exit(1);
+                    }
+                    boost = Some(v == "1");
                     i += 1;
                 }
                 "--aspm" if i + 1 < args.len() => {
                     aspm = Some(args[i + 1].clone());
                     i += 1;
                 }
-                _ => {}
+                other => {
+                    eprintln!("❌ Unknown or incomplete flag for --apply-kernel-state: {}", other);
+                    std::process::exit(1);
+                }
             }
             i += 1;
         }
@@ -332,6 +355,10 @@ fn main() {
             .into_iter()
             .filter(|a| a != "--background" && a != "--minimized" && a != "--keep-alive")
             .collect();
+
+        app.connect_shutdown(|_| {
+            mithrandir::ai::ElrondEngineController::stop_managed_server();
+        });
 
         app.run_with_args(&filtered_args);
     }

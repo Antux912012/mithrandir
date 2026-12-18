@@ -22,9 +22,7 @@ pub struct FirmwareManager;
 
 impl FirmwareManager {
     pub fn is_fwupd_available() -> bool {
-        HostBridge::run_command("which", &["fwupdmgr"])
-            .ok()
-            .is_some_and(|(c, out, _)| c == 0 && !out.trim().is_empty())
+        HostBridge::which("fwupdmgr").is_some()
     }
 
     pub fn parse_devices_json(json_str: &str) -> Vec<FirmwareDevice> {

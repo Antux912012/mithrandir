@@ -135,10 +135,10 @@ impl SmartBoostEngine {
                 }
             } else if allow_elevation {
                 // Only invoke interactive pkexec on explicit user-initiated boosts
-                if HostBridge::run_privileged_with_stdin(&["tee", "/proc/sys/vm/drop_caches"], drop_val).is_err() {
-                    drop_ok = false;
-                } else {
+                if matches!(HostBridge::run_privileged_with_stdin(&["tee", "/proc/sys/vm/drop_caches"], drop_val), Ok((0, _, _))) {
                     let _ = HostBridge::run_privileged_with_stdin(&["tee", "/proc/sys/vm/compact_memory"], "1\n");
+                } else {
+                    drop_ok = false;
                 }
             } else {
                 drop_ok = false;

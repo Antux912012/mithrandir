@@ -287,8 +287,8 @@ pub fn clean_system_flatpak_caches() -> (u64, usize) {
                 #[cfg(unix)]
                 {
                     use std::os::unix::fs::MetadataExt;
-                    let Ok(meta) = entry.metadata() else { continue; };
-                    if meta.uid() != current_uid {
+                    let Ok(meta) = entry.path().symlink_metadata() else { continue; };
+                    if meta.file_type().is_symlink() || meta.uid() != current_uid {
                         continue;
                     }
                 }

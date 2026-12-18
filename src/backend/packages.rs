@@ -30,11 +30,8 @@ impl PackageManager {
     }
 
     fn resolve_tool_bin(tool: &str, home_rel_candidates: &[&str]) -> Option<String> {
-        if let Ok((0, stdout, _)) = HostBridge::run_command("which", &[tool]) {
-            let p = stdout.trim();
-            if !p.is_empty() {
-                return Some(p.to_string());
-            }
+        if let Some(p) = HostBridge::which(tool) {
+            return Some(p);
         }
         if let Ok(home) = std::env::var("HOME") {
             for rel in home_rel_candidates {
@@ -397,10 +394,128 @@ impl PackageManager {
         list
     }
 
-    pub fn uninstall_package(pkg: &PackageItem) -> Result<(), String> {
+    pub fn validate_uninstall_target(pkg: &PackageItem) -> Result<(), String> {
         if pkg.id.is_empty() || pkg.id.starts_with('-') || pkg.id.contains('\0') {
             return Err(format!("Invalid package identifier: '{}'", pkg.id));
         }
+
+        match pkg.pkg_type.as_str() {
+            "native" => {
+                if !pkg
+                    .id
+                    .chars()
+                    .all(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | '.' | '+' | ':'))
+                {
+                    return Err(format!("Invalid native package identifier: '{}'", pkg.id));
+                }
+                let lower = pkg.id.to_ascii_lowercase();
+                let base_name = lower.split(':').next().unwrap_or(&lower);
+                const PROTECTED_BASE_PKGS: &[&str] = &[
+                    "linux",
+                    "linux-image",
+                    "linux-generic",
+                    "kernel",
+                    "kernel-core",
+                    "systemd",
+                    "glibc",
+                    "libc6",
+                    "bash",
+                    "sudo",
+                    "coreutils",
+                    "dpkg",
+                    "rpm",
+                    "apt",
+                    "dnf",
+                    "pacman",
+                    "flatpak",
+                    "grub",
+                    "grub2",
+                    "grub-common",
+                    "initramfs-tools",
+                    "dracut",
+                    "base",
+                ];
+                if PROTECTED_BASE_PKGS.contains(&base_name) || base_name.starts_with("linux-image-") {
+                    return Err(format!(
+                        "Refusing to remove critical base OS package '{}'",
+                        pkg.id
+                    ));
+                }
+            }
+            "flatpak" => {
+                if pkg.id.contains("..")
+                    || !pkg
+                        .id
+                        .chars()
+                        .all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '-' | '_' | '/' | ':'))
+                {
+                    return Err(format!("Invalid Flatpak reference: '{}'", pkg.id));
+                }
+            }
+            "snap" => {
+                if !pkg
+                    .id
+                    .chars()
+                    .all(|c| c.is_ascii_alphanumeric() || c == '-')
+                {
+                    return Err(format!("Invalid Snap package name: '{}'", pkg.id));
+                }
+            }
+            "pip" => {
+                if !pkg
+                    .id
+                    .chars()
+                    .all(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | '.'))
+                {
+                    return Err(format!("Invalid pip package name: '{}'", pkg.id));
+                }
+            }
+            "cargo" => {
+                if !pkg
+                    .id
+                    .chars()
+                    .all(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_'))
+                {
+                    return Err(format!("Invalid cargo package name: '{}'", pkg.id));
+                }
+            }
+            "npm" | "brew" => {
+                if pkg.id.contains("..")
+                    || !pkg
+                        .id
+                        .chars()
+                        .all(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | '.' | '@' | '/'))
+                {
+                    return Err(format!("Invalid {} package name: '{}'", pkg.pkg_type, pkg.id));
+                }
+            }
+            "conda" => {
+                if pkg.version == "base" {
+                    return Err("Refusing to remove the base Conda environment".to_string());
+                }
+                let home = std::env::var("HOME")
+                    .map_err(|_| "HOME environment variable not set".to_string())?;
+                let canon_home = std::fs::canonicalize(&home)
+                    .map_err(|e| format!("Failed to resolve HOME: {}", e))?;
+                let canon_env = std::fs::canonicalize(&pkg.id)
+                    .map_err(|e| format!("Invalid Conda environment path '{}': {}", pkg.id, e))?;
+                let has_envs_component = canon_env.components().any(|c| c.as_os_str() == "envs");
+                if !canon_env.starts_with(&canon_home) || !has_envs_component || canon_env == canon_home {
+                    return Err(format!(
+                        "Refusing to remove Conda environment outside $HOME/*/envs/*: '{}'",
+                        pkg.id
+                    ));
+                }
+            }
+            _ => {
+                return Err(format!("Unsupported package type: {}", pkg.pkg_type));
+            }
+        }
+        Ok(())
+    }
+
+    pub fn uninstall_package(pkg: &PackageItem) -> Result<(), String> {
+        Self::validate_uninstall_target(pkg)?;
         let distro = DistroDetector::detect();
         let res = match pkg.pkg_type.as_str() {
             "native" => match distro.family {

@@ -118,26 +118,60 @@ impl AIClient {
         )
     }
 
+    fn is_valid_model_id(model: &str) -> bool {
+        !model.is_empty()
+            && model.len() <= 128
+            && !model.contains("..")
+            && model
+                .chars()
+                .all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '_' | ':' | '/' | '-'))
+    }
+
     fn run_curl_post(endpoint: &str, headers: &[(&str, &str)], body: &str) -> Result<std::process::Output, String> {
-        let lower = endpoint.trim().to_ascii_lowercase();
+        let trimmed_ep = endpoint.trim();
+        if trimmed_ep.contains('\r') || trimmed_ep.contains('\n') || trimmed_ep.contains('\0') {
+            return Err("Rejected AI endpoint URL containing control characters".to_string());
+        }
+        let lower = trimmed_ep.to_ascii_lowercase();
         if !lower.starts_with("http://") && !lower.starts_with("https://") {
             return Err("Rejected AI endpoint URL: only http:// and https:// schemes are allowed".to_string());
         }
 
         let mut cfg_content = String::new();
         for (k, v) in headers {
+            if k.contains('\r')
+                || k.contains('\n')
+                || k.contains('\0')
+                || v.contains('\r')
+                || v.contains('\n')
+                || v.contains('\0')
+            {
+                return Err("Rejected AI header containing newline or null byte".to_string());
+            }
             let escaped = v.replace('\\', "\\\\").replace('"', "\\\"");
             cfg_content.push_str(&format!("header = \"{}: {}\"\n", k, escaped));
         }
 
-        // Write secret headers to a unique 0600 temp file (O_CREAT | O_EXCL) when running on host
-        // so keys stay out of /proc/pid/cmdline and cannot collide or be symlink-hijacked.
-        let cfg_file = if !HostBridge::is_flatpak() {
-            match tempfile::Builder::new()
-                .prefix("mithrandir-curl-")
-                .suffix(".cfg")
-                .tempfile()
-            {
+        // Write secret headers to a unique 0600 temp file (O_CREAT | O_EXCL) so keys stay out of
+        // /proc/pid/cmdline. Inside Flatpak (--filesystem=home), place it in $HOME/.cache so the
+        // host `curl` spawned via flatpak-spawn can read the same path.
+        let cfg_dir = if HostBridge::is_flatpak() {
+            std::env::var("HOME")
+                .ok()
+                .filter(|h| !h.is_empty())
+                .map(|h| std::path::PathBuf::from(h).join(".cache"))
+                .filter(|p| p.is_dir())
+        } else {
+            None
+        };
+        let cfg_file = {
+            let mut builder = tempfile::Builder::new();
+            builder.prefix("mithrandir-curl-").suffix(".cfg");
+            let res = match cfg_dir {
+                Some(ref dir) => builder.tempfile_in(dir),
+                None => builder.tempfile(),
+            };
+            match res {
                 Ok(mut f) => {
                     if f.write_all(cfg_content.as_bytes()).is_ok() {
                         Some(f)
@@ -147,8 +181,6 @@ impl AIClient {
                 }
                 Err(_) => None,
             }
-        } else {
-            None
         };
 
         let mut args: Vec<String> = vec![
@@ -254,6 +286,9 @@ impl AIClient {
     }
 
     fn call_gemini(&self, messages: &[ChatMessage]) -> Result<ChatResponse, String> {
+        if !Self::is_valid_model_id(&self.model) {
+            return Err(format!("Invalid Gemini model identifier: '{}'", self.model));
+        }
         let endpoint = format!(
             "{}/models/{}:generateContent",
             self.base_url.trim_end_matches('/'),
@@ -286,6 +321,9 @@ impl AIClient {
         ];
 
         let output = Self::run_curl_post(&endpoint, &headers, &body)?;
+        if !output.status.success() {
+            return Err(format!("Gemini curl error status: {:?}", output.status.code()));
+        }
         let resp_text = String::from_utf8_lossy(&output.stdout);
         let val: serde_json::Value = serde_json::from_str(&resp_text)
             .map_err(|_| format!("Invalid Gemini JSON: {}", resp_text.trim()))?;
@@ -337,6 +375,9 @@ impl AIClient {
         ];
 
         let output = Self::run_curl_post(&endpoint, &headers, &body)?;
+        if !output.status.success() {
+            return Err(format!("Claude curl error status: {:?}", output.status.code()));
+        }
         let resp_text = String::from_utf8_lossy(&output.stdout);
         let val: serde_json::Value = serde_json::from_str(&resp_text)
             .map_err(|_| format!("Invalid Claude response: {}", resp_text.trim()))?;

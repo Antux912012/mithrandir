@@ -27,21 +27,55 @@ impl HostBridge {
 
     /// Resolves the absolute path of a binary on the host system.
     pub fn which(binary: &str) -> Option<String> {
-        let mut cmd = if Self::is_flatpak() {
-            let mut c = Command::new("flatpak-spawn");
-            c.args(["--host", "which", binary]);
-            c
-        } else {
-            let mut c = Command::new("which");
-            c.arg(binary);
-            c
-        };
+        if binary.is_empty() || binary.contains('\0') {
+            return None;
+        }
 
-        if let Ok(output) = cmd.output() {
+        if Self::is_flatpak() {
+            let output = Command::new("flatpak-spawn")
+                .args(["--host", "sh", "-c", "command -v -- \"$1\"", "_", binary])
+                .output()
+                .ok()?;
             if output.status.success() {
                 let path = String::from_utf8_lossy(&output.stdout).trim().to_string();
                 if !path.is_empty() {
                     return Some(path);
+                }
+            }
+            return None;
+        }
+
+        if binary.contains('/') {
+            let p = std::path::Path::new(binary);
+            if let Ok(meta) = std::fs::metadata(p) {
+                if meta.is_file() {
+                    #[cfg(unix)]
+                    {
+                        use std::os::unix::fs::PermissionsExt;
+                        if meta.permissions().mode() & 0o111 != 0 {
+                            return Some(binary.to_string());
+                        }
+                    }
+                    #[cfg(not(unix))]
+                    return Some(binary.to_string());
+                }
+            }
+            return None;
+        }
+
+        let path_var = std::env::var_os("PATH")?;
+        for dir in std::env::split_paths(&path_var) {
+            let candidate = dir.join(binary);
+            if let Ok(meta) = std::fs::metadata(&candidate) {
+                if meta.is_file() {
+                    #[cfg(unix)]
+                    {
+                        use std::os::unix::fs::PermissionsExt;
+                        if meta.permissions().mode() & 0o111 == 0 {
+                            continue;
+                        }
+                    }
+                    return Some(candidate.to_string_lossy().into_owned());
                 }
             }
         }

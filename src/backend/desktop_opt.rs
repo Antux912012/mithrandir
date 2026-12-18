@@ -58,7 +58,14 @@ impl DesktopOptimizer {
         if os.distro == LinuxDistro::Ubuntu {
             return true;
         }
-        if let Ok(content) = fs::read_to_string("/etc/os-release") {
+        let os_release_path = if HostBridge::is_flatpak()
+            && Path::new("/run/host/etc/os-release").exists()
+        {
+            "/run/host/etc/os-release"
+        } else {
+            "/etc/os-release"
+        };
+        if let Ok(content) = fs::read_to_string(os_release_path) {
             for line in content.lines() {
                 if let Some(rest) = line.strip_prefix("ID_LIKE=") {
                     if rest.to_lowercase().contains("ubuntu") {
@@ -398,12 +405,14 @@ impl DesktopOptimizer {
                 Ok(if enable { "Discover offline updates disabled" } else { "Discover offline updates enabled" }.to_string())
             }
             "ubuntu_apt_parallel" => {
-                let cmd = if enable {
-                    "printf 'Acquire::Queue-Mode \"host\";\\nAcquire::Retries \"3\";\\n' > /etc/apt/apt.conf.d/99mithrandir-tuning"
+                let (code, _, err) = if enable {
+                    HostBridge::run_privileged_with_stdin(
+                        &["tee", "/etc/apt/apt.conf.d/99mithrandir-tuning"],
+                        "Acquire::Queue-Mode \"host\";\nAcquire::Retries \"3\";\n",
+                    )?
                 } else {
-                    "rm -f /etc/apt/apt.conf.d/99mithrandir-tuning"
+                    HostBridge::run_privileged(&["rm", "-f", "/etc/apt/apt.conf.d/99mithrandir-tuning"])?
                 };
-                let (code, _, err) = HostBridge::run_privileged(&["sh", "-c", cmd])?;
                 if code == 0 {
                     Ok(if enable { "APT parallel tuning applied" } else { "APT parallel tuning removed" }.to_string())
                 } else {
@@ -411,12 +420,14 @@ impl DesktopOptimizer {
                 }
             }
             "ubuntu_disable_apport_whoopsie" => {
-                let cmd = if enable {
-                    "systemctl disable --now apport.service whoopsie.service 2>/dev/null || true"
-                } else {
-                    "systemctl enable --now apport.service whoopsie.service 2>/dev/null || true"
-                };
-                let (code, _, err) = HostBridge::run_privileged(&["sh", "-c", cmd])?;
+                let action = if enable { "disable" } else { "enable" };
+                let (code, _, err) = HostBridge::run_privileged(&[
+                    "systemctl",
+                    action,
+                    "--now",
+                    "apport.service",
+                    "whoopsie.service",
+                ])?;
                 if code == 0 {
                     Ok(if enable { "Apport & Whoopsie disabled" } else { "Apport & Whoopsie enabled" }.to_string())
                 } else {

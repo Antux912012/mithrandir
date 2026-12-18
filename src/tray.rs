@@ -30,12 +30,16 @@ pub fn register_tray_handle(handle: Handle<MithrandirTray>) {
 }
 
 pub fn sync_tray_power_saver(active: bool) {
-    if let Ok(lock) = TRAY_HANDLE.lock() {
-        if let Some(ref handle) = *lock {
-            handle.update(move |tray| {
-                tray.power_saver_enabled.store(active, Ordering::SeqCst);
-            });
-        }
+    let handle = {
+        TRAY_HANDLE
+            .lock()
+            .ok()
+            .and_then(|lock| lock.as_ref().cloned())
+    };
+    if let Some(handle) = handle {
+        handle.update(move |tray| {
+            tray.power_saver_enabled.store(active, Ordering::SeqCst);
+        });
     }
 }
 

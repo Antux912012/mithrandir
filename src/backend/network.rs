@@ -651,9 +651,19 @@ impl NetworkOptimizer {
         socket.set_write_timeout(Some(timeout)).ok()?;
         socket.connect(target).ok()?;
 
-        // Minimal DNS query packet: ID=0x1337, RD=1, QDCOUNT=1, QNAME=example.com, QTYPE=A, QCLASS=IN
+        static DNS_TXID: std::sync::atomic::AtomicU16 = std::sync::atomic::AtomicU16::new(0x1337);
+        let seq = DNS_TXID.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        let nanos = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| (d.subsec_nanos() & 0xFFFF) as u16)
+            .unwrap_or(0xA55A);
+        let txid = seq ^ nanos;
+        let tx0 = (txid >> 8) as u8;
+        let tx1 = (txid & 0xFF) as u8;
+
+        // Minimal DNS query packet: RD=1, QDCOUNT=1, QNAME=example.com, QTYPE=A, QCLASS=IN
         let query: [u8; 29] = [
-            0x13, 0x37, 0x01, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+            tx0, tx1, 0x01, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
             0x07, b'e', b'x', b'a', b'm', b'p', b'l', b'e',
             0x03, b'c', b'o', b'm', 0x00,
             0x00, 0x01, 0x00, 0x01,
@@ -664,7 +674,9 @@ impl NetworkOptimizer {
         socket.send(&query).ok()?;
         let n = socket.recv(&mut buf).ok()?;
         let elapsed_ms = start.elapsed().as_secs_f64() * 1000.0;
-        if n >= 12 && buf[0] == 0x13 && buf[1] == 0x37 {
+        let is_response = n >= 12 && (buf[2] & 0x80) != 0;
+        let rcode = if n >= 12 { buf[3] & 0x0F } else { 0xFF };
+        if is_response && rcode == 0 && buf[0] == tx0 && buf[1] == tx1 {
             Some((elapsed_ms * 10.0).round() / 10.0)
         } else {
             None

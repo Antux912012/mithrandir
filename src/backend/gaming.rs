@@ -27,9 +27,7 @@ pub struct GamingOptimizer;
 
 impl GamingOptimizer {
     fn has_cmd(cmd: &str) -> bool {
-        HostBridge::run_command("which", &[cmd])
-            .ok()
-            .is_some_and(|(code, out, _)| code == 0 && !out.trim().is_empty())
+        HostBridge::which(cmd).is_some()
     }
 
     pub fn tool_status() -> GamingToolStatus {
@@ -65,20 +63,24 @@ impl GamingOptimizer {
             lines.push("kernel.nmi_watchdog=0");
         }
 
-        let cmd = if lines.is_empty() {
-            format!("rm -f {} && sysctl --system >/dev/null", GAMING_SYSCTL_PATH)
-        } else {
-            let body = lines.join("\\n");
-            format!(
-                "printf '{}\\n' > {} && sysctl --system >/dev/null",
-                body, GAMING_SYSCTL_PATH
-            )
-        };
-        let (code, _, err) = HostBridge::run_privileged(&["sh", "-c", &cmd])?;
-        if code == 0 {
+        if lines.is_empty() {
+            let (code, _, err) = HostBridge::run_privileged(&["rm", "-f", GAMING_SYSCTL_PATH])?;
+            if code != 0 {
+                return Err(format!("Failed to remove {}: {}", GAMING_SYSCTL_PATH, err.trim()));
+            }
+            return Ok(());
+        }
+
+        let body = lines.join("\n") + "\n";
+        let (code, _, err) = HostBridge::run_privileged_with_stdin(&["tee", GAMING_SYSCTL_PATH], &body)?;
+        if code != 0 {
+            return Err(format!("sysctl write failed ({}): {}", code, err.trim()));
+        }
+        let (pcode, _, perr) = HostBridge::run_privileged(&["sysctl", "-p", GAMING_SYSCTL_PATH])?;
+        if pcode == 0 {
             Ok(())
         } else {
-            Err(format!("sysctl update failed ({}): {}", code, err.trim()))
+            Err(format!("sysctl apply failed ({}): {}", pcode, perr.trim()))
         }
     }
 
@@ -100,7 +102,7 @@ impl GamingOptimizer {
         vec![
             GamingOptimization {
                 id: "gaming_power_profile".to_string(),
-                title: "Max Performance Power &amp; CPU Governor".to_string(),
+                title: "Max Performance Power & CPU Governor".to_string(),
                 subtitle: "Activates Gaming Power Preset (performance governor, EPP performance, Turbo Boost)".to_string(),
                 is_applied: active_preset == PowerPreset::Gaming,
                 available: true,
