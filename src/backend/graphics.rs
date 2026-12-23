@@ -69,11 +69,6 @@ impl GraphicsManager {
 
     /// Applies GSK renderer environment variable for GTK4 scene graph rendering.
     pub fn apply_acceleration_settings(hw_accel_enabled: bool, preferred_renderer: &str) {
-        // Respect explicit user overrides (e.g. from launcher or shell env).
-        if std::env::var_os("GSK_RENDERER").is_some() {
-            return;
-        }
-
         if !hw_accel_enabled || preferred_renderer == "cairo" || preferred_renderer == "software" {
             // Force CPU software rendering (Cairo)
             std::env::set_var("GSK_RENDERER", "cairo");

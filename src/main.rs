@@ -175,11 +175,13 @@ fn main() {
 
         // Apply hardware acceleration settings (Vulkan / OpenGL / Cairo CPU fallback)
         // Must happen before spawning any background threads (std::env::set_var is not thread-safe).
-        let init_settings = mithrandir::AppSettings::get();
-        mithrandir::GraphicsManager::apply_acceleration_settings(
-            init_settings.hardware_acceleration,
-            &init_settings.graphics_renderer,
-        );
+        if env::var_os("GSK_RENDERER").is_none() {
+            let init_settings = mithrandir::AppSettings::get();
+            mithrandir::GraphicsManager::apply_acceleration_settings(
+                init_settings.hardware_acceleration,
+                &init_settings.graphics_renderer,
+            );
+        }
 
         // Start background optimization monitor thread (runs every 60s)
         std::thread::spawn(|| {
