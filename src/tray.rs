@@ -58,8 +58,9 @@ impl MithrandirTray {
         power_saver_enabled: Arc<AtomicBool>,
     ) -> Result<Handle<Self>, ksni::Error> {
         let tray = Self::new(tx, power_saver_enabled);
-        let is_flatpak = std::path::Path::new("/.flatpak-info").exists();
-        if is_flatpak {
+        let is_sandboxed = std::path::Path::new("/.flatpak-info").exists()
+            || std::env::var_os("SNAP").is_some();
+        if is_sandboxed {
             tray.disable_dbus_name(true).spawn()
         } else {
             tray.spawn()

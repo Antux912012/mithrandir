@@ -91,6 +91,16 @@
   </branding>
   <content_rating type="oars-1.1" />
   <releases>
+    <release version="1.7.1" date="2026-12-23">
+      <description>
+        <p>Flatpak and Snap startup reliability release.</p>
+        <ul>
+          <li>Avoid forcing Vulkan GSK renderer inside Flatpak/Snap sandboxes to prevent Wayland syncobj stalls</li>
+          <li>Disable D-Bus well-known name claiming for the tray icon in strict Snap confinement</li>
+          <li>Add explicit gsettings plug and desktop entry declaration in snapcraft.yaml</li>
+        </ul>
+      </description>
+    </release>
     <release version="1.7.0" date="2026-12-16">
       <description>
         <p>Mithrandir v1.7.0 Multi-Architecture Optimization, ZRAM/MGLRU, Experimental ARM64 &amp; Startup Fix:</p>

@@ -69,6 +69,11 @@ impl GraphicsManager {
 
     /// Applies GSK renderer environment variable for GTK4 scene graph rendering.
     pub fn apply_acceleration_settings(hw_accel_enabled: bool, preferred_renderer: &str) {
+        // Respect explicit user overrides (e.g. from launcher or shell env).
+        if std::env::var_os("GSK_RENDERER").is_some() {
+            return;
+        }
+
         if !hw_accel_enabled || preferred_renderer == "cairo" || preferred_renderer == "software" {
             // Force CPU software rendering (Cairo)
             std::env::set_var("GSK_RENDERER", "cairo");
@@ -81,19 +86,31 @@ impl GraphicsManager {
                     std::env::set_var("GSK_RENDERER", "vulkan");
                 } else if Self::is_opengl_available() {
                     std::env::set_var("GSK_RENDERER", "gl");
+                } else {
+                    std::env::set_var("GSK_RENDERER", "cairo");
                 }
             }
             "gl" | "opengl" => {
                 if Self::is_opengl_available() {
                     std::env::set_var("GSK_RENDERER", "gl");
+                } else {
+                    std::env::set_var("GSK_RENDERER", "cairo");
                 }
             }
             _ => {
-                // Auto detection: prefer Vulkan if ICDs present, fallback to OpenGL
-                if Self::is_vulkan_available() {
-                    std::env::set_var("GSK_RENDERER", "vulkan");
+                // Auto mode: avoid forcing Vulkan inside Flatpak/Snap sandboxes where
+                // runtime libvulkan.so.1 can cause syncobj stalls or launch failures.
+                let is_sandboxed = Path::new("/.flatpak-info").exists()
+                    || std::env::var_os("SNAP").is_some();
+                if is_sandboxed {
+                    if !Self::is_opengl_available() {
+                        std::env::set_var("GSK_RENDERER", "cairo");
+                    }
+                    // Otherwise let GTK4 pick its native sandbox-safe renderer.
                 } else if Self::is_opengl_available() {
                     std::env::set_var("GSK_RENDERER", "gl");
+                } else if Self::is_vulkan_available() {
+                    std::env::set_var("GSK_RENDERER", "vulkan");
                 } else {
                     std::env::set_var("GSK_RENDERER", "cairo");
                 }

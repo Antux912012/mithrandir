@@ -15,9 +15,11 @@ platforms:
 apps:
   mithrandir:
     command: usr/bin/mithrandir
+    desktop: usr/share/applications/io.github.antux912012.Mithrandir.desktop
     common-id: io.github.antux912012.Mithrandir
     extensions: [gnome]
     plugs:
+      - gsettings
       - home
       - network
       - password-manager-service
