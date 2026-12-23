@@ -283,7 +283,8 @@ impl SystemMonitor {
         }
         static HAS_NVIDIA_SMI: OnceLock<bool> = OnceLock::new();
         static DRM_CARDS: OnceLock<Vec<DrmCardMeta>> = OnceLock::new();
-        static NVIDIA_CACHE: OnceLock<Mutex<Option<(Instant, Vec<GpuInfo>)>>> = OnceLock::new();
+        type NvidiaCache = Mutex<Option<(Instant, Vec<GpuInfo>)>>;
+        static NVIDIA_CACHE: OnceLock<NvidiaCache> = OnceLock::new();
 
         let cards = DRM_CARDS.get_or_init(|| {
             let mut list = Vec::new();

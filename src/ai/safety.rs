@@ -119,7 +119,7 @@ impl SafetyGuard {
             return Err(reason);
         }
 
-        let tokens: Vec<&str> = cmd.trim().split_whitespace().collect();
+        let tokens: Vec<&str> = cmd.split_whitespace().collect();
         let (needs_elevation, rest) = if tokens.first().copied() == Some("sudo") {
             (true, &tokens[1..])
         } else {
