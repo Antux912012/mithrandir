@@ -6,6 +6,7 @@ ROOT_DIR="$(cd "${SCRIPT_DIR}/.." && pwd)"
 
 VERSION=$(grep -m1 '^version' "${ROOT_DIR}/Cargo.toml" | sed -E 's/.*"([^"]+)".*/\1/')
 APP_ID="io.github.antux912012.Mithrandir"
+FEDORA_BUILDER_IMAGE="${FEDORA_BUILDER_IMAGE:-localhost/fedora-latest-builder:latest}"
 TARGET_ARCH="${1:-}"
 if [[ "${TARGET_ARCH}" == "--arch" ]]; then
   TARGET_ARCH="${2:-}"
@@ -97,7 +98,7 @@ cp -r /workspace/data/icons/hicolor/* %{buildroot}%{_datadir}/icons/hicolor/
 EOF
 
 podman run --rm --network=none \
-  -v "${ROOT_DIR}:/workspace" -w /workspace localhost/imladris-fedora-builder:latest \
+  -v "${ROOT_DIR}:/workspace" -w /workspace "${FEDORA_BUILDER_IMAGE}" \
   rpmbuild -bb --define "_topdir /workspace/target/pkg-rpm-${RPM_ARCH}" --target "${RPM_ARCH}" "/workspace/target/pkg-rpm-${RPM_ARCH}/SPECS/mithrandir.spec"
 
 BUILT_RPM=$(find "${RPM_TOP}/RPMS" -name "mithrandir-*.rpm" | head -n1)

@@ -8,6 +8,7 @@ cd "${ROOT_DIR}"
 
 VERSION=$(grep -m1 '^version' "${ROOT_DIR}/Cargo.toml" | sed -E 's/.*"([^"]+)".*/\1/')
 APP_ID="io.github.antux912012.Mithrandir"
+DEB_BUILDER_IMAGE="${DEB_BUILDER_IMAGE:-localhost/ubuntu-26.04-builder:latest}"
 TARGET_ARCH="${1:-}"
 if [[ "${TARGET_ARCH}" == "--arch" ]]; then
   TARGET_ARCH="${2:-}"
@@ -31,7 +32,7 @@ else
   DEB_ARCH="amd64"
   RUST_TARGET=""
   BIN_PATH="${ROOT_DIR}/target/release/mithrandir"
-  RUST_IMAGE="localhost/mithrandir-rust-builder:latest"
+  RUST_IMAGE="${DEB_BUILDER_IMAGE}"
   CARGO_CMD="cargo build --release --features gui"
 fi
 DEB_NAME="mithrandir_${VERSION}_${DEB_ARCH}.deb"
@@ -80,7 +81,7 @@ Description: Native GTK4 & Libadwaita GNU/Linux System Optimizer & Cleaner
 EOF
 
 podman run --rm --network=none \
-  -v "${ROOT_DIR}:/workspace" -w /workspace localhost/mithrandir-rust-builder:latest \
+  -v "${ROOT_DIR}:/workspace" -w /workspace "${DEB_BUILDER_IMAGE}" \
   dpkg-deb --build --root-owner-group "target/pkg-deb-${DEB_ARCH}" "${DEB_NAME}"
 
 echo "==> Debian package generated successfully at:"

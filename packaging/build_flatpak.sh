@@ -8,6 +8,7 @@ cd "${ROOT_DIR}"
 
 VERSION=$(grep -m1 '^version' "${ROOT_DIR}/Cargo.toml" | sed -E 's/.*"([^"]+)".*/\1/')
 APP_ID="io.github.antux912012.Mithrandir"
+FEDORA_BUILDER_IMAGE="${FEDORA_BUILDER_IMAGE:-localhost/fedora-latest-builder:latest}"
 TARGET_ARCH="${1:-}"
 if [[ "${TARGET_ARCH}" == "--arch" ]]; then
   TARGET_ARCH="${2:-}"
@@ -41,7 +42,7 @@ fi
 
 echo "==> Validating Desktop Entry and AppStream MetaInfo inside Podman container..."
 podman run --rm --network=none \
-  -v "${ROOT_DIR}:/workspace" -w /workspace localhost/imladris-fedora-builder:latest \
+  -v "${ROOT_DIR}:/workspace" -w /workspace "${FEDORA_BUILDER_IMAGE}" \
   bash -c "desktop-file-validate data/${APP_ID}.desktop && appstreamcli validate --no-net --explain data/${APP_ID}.metainfo.xml"
 
 BUILD_DIR="${ROOT_DIR}/target/pkg-flatpak-${FP_ARCH}"
@@ -50,7 +51,7 @@ rm -rf "${BUILD_DIR}" "${REPO_DIR}"
 mkdir -p "${BUILD_DIR}" "${REPO_DIR}"
 
 echo "==> Initializing Flatpak environment with native flatpak tool (${FP_ARCH})..."
-flatpak build-init --arch="${FP_ARCH}" "${BUILD_DIR}" "${APP_ID}" org.gnome.Platform org.gnome.Platform 50
+flatpak build-init --arch="${FP_ARCH}" "${BUILD_DIR}" "${APP_ID}" org.gnome.Platform org.gnome.Platform 51
 
 echo "==> Staging application files into /app..."
 mkdir -p "${BUILD_DIR}/files"/{bin,share/applications,share/glib-2.0/schemas,share/metainfo,share/icons/hicolor,share/mithrandir/screenshots,share/app-info/media/${APP_ID}}
@@ -72,7 +73,7 @@ glib-compile-schemas "${BUILD_DIR}/files/share/glib-2.0/schemas"
 # Generate AppStream catalog metadata and cached icons for Software Center
 echo "==> Composing AppStream metadata catalog for Software Centers..."
 podman run --rm --network=none \
-  -v "${ROOT_DIR}:/workspace" localhost/imladris-fedora-builder:latest \
+  -v "${ROOT_DIR}:/workspace" "${FEDORA_BUILDER_IMAGE}" \
   appstream-compose --prefix="/workspace/target/pkg-flatpak-${FP_ARCH}/files" --basename="${APP_ID}" --origin=flatpak "${APP_ID}"
 
 echo "==> Finalizing Flatpak permissions and metadata..."
