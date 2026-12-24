@@ -1,3 +1,8 @@
+<!-- gnome51-latest-release -->
+> **Latest Release (`v1.7.2` — GNOME 51 / Python 3.14):** Migrated to `org.gnome.Platform//51` with harmonized version metadata, updated Flatpak/Snapcraft packaging, and AppStream release notes.  
+> [GitHub Release](https) · [Snapcraft](//github.com/Antux912012/mithrandir/releases/tag/v1.7.1-gnome51:https://snapcraft.io/mithrandir)
+<!-- /gnome51-latest-release -->
+
 <p align="center">
   <img src="data/icons/hicolor/scalable/apps/io.github.antux912012.Mithrandir.svg" width="128" height="128" alt="Mithrandir Application Icon" />
 </p>
