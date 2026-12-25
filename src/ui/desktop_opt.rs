@@ -72,10 +72,20 @@ impl DesktopOptPage {
             .title("Memory, Kernel &amp; Experimental Platform Optimizations")
             .description("Distro-agnostic ZRAM/MGLRU memory tuning and experimental ARM64 controls")
             .build();
+        let is_mobile = DesktopOptimizer::is_mobile_system();
+        let mobile_group = PreferencesGroup::builder()
+            .title("GNU/Linux Mobile Optimizations")
+            .description(if is_mobile {
+                "Mobile Linux environment detected (Nura OS / postmarketOS / Ubuntu Touch / Mobian / Droidian / PureOS)"
+            } else {
+                "Mobile Linux environment not detected"
+            })
+            .build();
 
         page.add(&gnome_group);
         page.add(&kde_group);
         page.add(&ubuntu_group);
+        page.add(&mobile_group);
         page.add(&kernel_group);
 
         // Probe gsettings / kreadconfig / systemctl off the main thread
@@ -87,6 +97,7 @@ impl DesktopOptPage {
         let gg = gnome_group.clone();
         let kg = kde_group.clone();
         let ug = ubuntu_group.clone();
+        let mg = mobile_group.clone();
         let kerg = kernel_group.clone();
         glib::MainContext::default().spawn_local(async move {
             if let Ok(items) = rx.recv().await {
@@ -127,6 +138,7 @@ impl DesktopOptPage {
                     match item.category.as_str() {
                         "gnome" => gg.add(&sw),
                         "kde" => kg.add(&sw),
+                        "mobile" => mg.add(&sw),
                         "kernel" => kerg.add(&sw),
                         _ => ug.add(&sw),
                     }

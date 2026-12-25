@@ -279,7 +279,7 @@ PRETTY_NAME="Alpine Linux v3.21"
     let alpine_info = parse_os_release(alpine_os_release);
     assert_eq!(alpine_info.distro, LinuxDistro::Alpine);
     assert_eq!(alpine_info.version_id, Some("3.21.0".to_string()));
-    assert_eq!(get_admin_group_for_distro(alpine_info.distro), "sudo");
+    assert_eq!(get_admin_group_for_distro(alpine_info.distro), "wheel");
 }
 
 #[test]

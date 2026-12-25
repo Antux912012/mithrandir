@@ -485,15 +485,26 @@ impl MithrandirWindow {
         ));
         {
             let split_bp_apply = split_view.clone();
+            let win_bp_apply = window.clone();
+            let btn_bp_apply = sidebar_toggle_btn.clone();
             breakpoint.connect_apply(move |_| {
+                win_bp_apply.add_css_class("mobile-compact");
                 split_bp_apply.set_collapsed(true);
+                btn_bp_apply.set_tooltip_text(Some("Toggle Navigation"));
             });
             let split_bp_unapply = split_view.clone();
+            let win_bp_unapply = window.clone();
             breakpoint.connect_unapply(move |_| {
+                win_bp_unapply.remove_css_class("mobile-compact");
                 split_bp_unapply.set_collapsed(false);
             });
         }
         window.add_breakpoint(breakpoint);
+
+        if crate::os_info::is_mobile_env() {
+            split_view.set_collapsed(true);
+            split_view.set_show_content(true);
+        }
 
         toast_overlay.set_child(Some(&split_view));
         window.set_content(Some(&toast_overlay));

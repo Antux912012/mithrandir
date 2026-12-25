@@ -22,7 +22,12 @@ impl DesktopEnv {
 
     pub fn from_desktop_name(val: &str) -> Self {
         let lower = val.to_lowercase();
-        if lower.contains("gnome") || lower.contains("ubuntu") || lower.contains("unity") {
+        if lower.contains("gnome")
+            || lower.contains("ubuntu")
+            || lower.contains("unity")
+            || lower.contains("phosh")
+            || lower.contains("gnome-mobile")
+        {
             Self::Gnome
         } else if lower.contains("kde") || lower.contains("plasma") {
             Self::Kde
@@ -53,6 +58,10 @@ pub struct OptimizationItem {
 pub struct DesktopOptimizer;
 
 impl DesktopOptimizer {
+    pub fn is_mobile_system() -> bool {
+        crate::os_info::is_mobile_env()
+    }
+
     pub fn is_ubuntu_like() -> bool {
         let os = detect_os();
         if os.distro == LinuxDistro::Ubuntu {
@@ -134,6 +143,28 @@ impl DesktopOptimizer {
         let is_gnome = de == DesktopEnv::Gnome;
         let is_kde = de == DesktopEnv::Kde;
         let is_ubuntu = Self::is_ubuntu_like();
+        let is_mobile = Self::is_mobile_system();
+        let is_immutable = crate::os_info::is_immutable_system();
+        let has_gsettings = HostBridge::which("gsettings").is_some();
+        let has_systemd = Path::new("/run/systemd/system").exists();
+
+        let mobile_powersave_applied = Self::gsettings_get(
+            "org.gnome.settings-daemon.plugins.power",
+            "sleep-inactive-battery-type",
+        )
+        .is_some_and(|v| v.trim_matches('\'') == "suspend")
+            && Self::gsettings_get(
+                "org.gnome.settings-daemon.plugins.power",
+                "sleep-inactive-battery-timeout",
+            )
+            .is_some_and(|v| v.trim() == "300");
+        let mobile_screen_blank_applied =
+            Self::gsettings_get("org.gnome.desktop.session", "idle-delay")
+                .is_some_and(|v| v.trim() == "uint32 60");
+        let mobile_oom_applied =
+            Path::new("/etc/sysctl.d/99-mithrandir-mobile-oom.conf").is_file();
+        let mobile_journal_applied =
+            Path::new("/etc/systemd/journald.conf.d/99-mithrandir-mobile.conf").is_file();
 
         let gnome_anim_off = Self::gsettings_get("org.gnome.desktop.interface", "enable-animations")
             .is_some_and(|v| v == "false");
@@ -310,6 +341,38 @@ impl DesktopOptimizer {
                 subtitle: "Disables deep PSCI cpuidle states (> state0) on ARM64 to reduce wakeup jitter".to_string(),
                 is_applied: arm64_cpuidle_applied,
                 applicable: arm64_cpuidle_supported,
+            },
+            OptimizationItem {
+                id: "mobile_powersave_battery".to_string(),
+                category: "mobile".to_string(),
+                title: "Mobile Battery Suspend (5 min Timeout)".to_string(),
+                subtitle: "Sets sleep-inactive-battery-type='suspend' and timeout=300s (restores 900s when disabled)".to_string(),
+                is_applied: mobile_powersave_applied,
+                applicable: is_mobile && has_gsettings,
+            },
+            OptimizationItem {
+                id: "mobile_screen_blank".to_string(),
+                category: "mobile".to_string(),
+                title: "Aggressive Mobile Screen Blank (60s)".to_string(),
+                subtitle: "Sets org.gnome.desktop.session idle-delay to 60s to preserve OLED/LCD battery (restores 300s)".to_string(),
+                is_applied: mobile_screen_blank_applied,
+                applicable: is_mobile && has_gsettings,
+            },
+            OptimizationItem {
+                id: "mobile_oom_tuning".to_string(),
+                category: "mobile".to_string(),
+                title: "Mobile Low-Memory & Dirty Ratio Tuning".to_string(),
+                subtitle: "Writes /etc/sysctl.d/99-mithrandir-mobile-oom.conf (overcommit, watermark_scale_factor, dirty ratios)".to_string(),
+                is_applied: mobile_oom_applied,
+                applicable: is_mobile && !is_immutable,
+            },
+            OptimizationItem {
+                id: "mobile_journal_cap".to_string(),
+                category: "mobile".to_string(),
+                title: "Mobile Journald Storage Cap (100 MB)".to_string(),
+                subtitle: "Writes /etc/systemd/journald.conf.d/99-mithrandir-mobile.conf (SystemMaxUse=100M, RuntimeMaxUse=50M) to reduce flash wear".to_string(),
+                is_applied: mobile_journal_applied,
+                applicable: is_mobile && !is_immutable && has_systemd,
             },
         ]
     }
@@ -518,6 +581,84 @@ impl DesktopOptimizer {
                     Err(format!("Failed to toggle ARM64 cpuidle states: {}", err.trim()))
                 }
             }
+            "mobile_powersave_battery" => {
+                if enable {
+                    Self::gsettings_set(
+                        "org.gnome.settings-daemon.plugins.power",
+                        "sleep-inactive-battery-type",
+                        "'suspend'",
+                    )?;
+                    Self::gsettings_set(
+                        "org.gnome.settings-daemon.plugins.power",
+                        "sleep-inactive-battery-timeout",
+                        "300",
+                    )?;
+                    Ok("Mobile battery suspend set to 5 min (300s)".to_string())
+                } else {
+                    Self::gsettings_set(
+                        "org.gnome.settings-daemon.plugins.power",
+                        "sleep-inactive-battery-timeout",
+                        "900",
+                    )?;
+                    Ok("Mobile battery suspend timeout restored to 15 min (900s)".to_string())
+                }
+            }
+            "mobile_screen_blank" => {
+                let val = if enable { "uint32 60" } else { "uint32 300" };
+                Self::gsettings_set("org.gnome.desktop.session", "idle-delay", val)?;
+                Ok(if enable {
+                    "Mobile screen blank set to 60s".to_string()
+                } else {
+                    "Mobile screen blank restored to 300s".to_string()
+                })
+            }
+            "mobile_oom_tuning" => {
+                if crate::os_info::is_immutable_system() {
+                    return Err("Read-only/immutable root filesystem detected; skipping /etc/sysctl.d write".to_string());
+                }
+                let conf_path = "/etc/sysctl.d/99-mithrandir-mobile-oom.conf";
+                if enable {
+                    let content = "vm.overcommit_memory=1\nvm.watermark_scale_factor=200\nvm.dirty_ratio=10\nvm.dirty_background_ratio=5\n";
+                    let (code, _, err) =
+                        HostBridge::run_privileged_with_stdin(&["tee", conf_path], content)?;
+                    if code != 0 {
+                        return Err(format!("Failed to write {}: {}", conf_path, err.trim()));
+                    }
+                    let _ = HostBridge::run_privileged(&["sysctl", "-p", conf_path]);
+                    Ok("Mobile OOM & dirty ratio sysctl tuning applied".to_string())
+                } else {
+                    let (code, _, err) = HostBridge::run_privileged(&["rm", "-f", conf_path])?;
+                    if code != 0 {
+                        return Err(format!("Failed to remove {}: {}", conf_path, err.trim()));
+                    }
+                    Ok("Mobile OOM sysctl tuning removed".to_string())
+                }
+            }
+            "mobile_journal_cap" => {
+                if crate::os_info::is_immutable_system() {
+                    return Err("Read-only/immutable root filesystem detected; skipping journald drop-in write".to_string());
+                }
+                let conf_dir = "/etc/systemd/journald.conf.d";
+                let conf_path = "/etc/systemd/journald.conf.d/99-mithrandir-mobile.conf";
+                if enable {
+                    let _ = HostBridge::run_privileged(&["mkdir", "-p", conf_dir]);
+                    let content = "[Journal]\nSystemMaxUse=100M\nRuntimeMaxUse=50M\n";
+                    let (code, _, err) =
+                        HostBridge::run_privileged_with_stdin(&["tee", conf_path], content)?;
+                    if code != 0 {
+                        return Err(format!("Failed to write {}: {}", conf_path, err.trim()));
+                    }
+                    let _ = HostBridge::run_privileged(&["systemctl", "restart", "systemd-journald"]);
+                    Ok("Mobile journald storage cap enabled (100M / 50M)".to_string())
+                } else {
+                    let (code, _, err) = HostBridge::run_privileged(&["rm", "-f", conf_path])?;
+                    if code != 0 {
+                        return Err(format!("Failed to remove {}: {}", conf_path, err.trim()));
+                    }
+                    let _ = HostBridge::run_privileged(&["systemctl", "restart", "systemd-journald"]);
+                    Ok("Mobile journald storage cap removed".to_string())
+                }
+            }
             _ => Err("Unknown optimization ID".to_string()),
         }
     }
@@ -530,6 +671,8 @@ mod tests {
     #[test]
     fn detects_desktop_env_variants() {
         assert_eq!(DesktopEnv::from_desktop_name("ubuntu:GNOME"), DesktopEnv::Gnome);
+        assert_eq!(DesktopEnv::from_desktop_name("phosh"), DesktopEnv::Gnome);
+        assert_eq!(DesktopEnv::from_desktop_name("gnome-mobile"), DesktopEnv::Gnome);
         assert_eq!(DesktopEnv::from_desktop_name("KDE"), DesktopEnv::Kde);
         assert_eq!(DesktopEnv::from_desktop_name("plasma"), DesktopEnv::Kde);
         assert_eq!(DesktopEnv::from_desktop_name("XFCE"), DesktopEnv::Other);

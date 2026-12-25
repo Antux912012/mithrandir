@@ -1,8 +1,10 @@
 name: mithrandir
+title: Mithrandir
 base: core26
 adopt-info: mithrandir
 grade: stable
 confinement: strict
+license: GPL-3.0-or-later
 icon: data/icons/hicolor/512x512/apps/io.github.antux912012.Mithrandir.png
 contact: https://github.com/Antux912012/Mithrandir/issues
 issues: https://github.com/Antux912012/Mithrandir/issues

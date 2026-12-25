@@ -20,7 +20,7 @@
         {
           default = pkgs.rustPlatform.buildRustPackage {
             pname = "mithrandir";
-            version = "1.7.3";
+            version = "1.7.4";
 
             src = self;
 

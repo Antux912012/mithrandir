@@ -128,6 +128,24 @@ impl PackageManager {
                     }
                 }
             }
+            DistroFamily::Alpine => {
+                if let Ok((code, stdout, _)) = HostBridge::run_command("apk", &["info", "-v"]) {
+                    if code == 0 {
+                        for line in stdout.lines() {
+                            if let Some((name, version)) = parse_apk_info_line(line) {
+                                list.push(PackageItem {
+                                    id: name.clone(),
+                                    name,
+                                    version,
+                                    size_str: "apk".to_string(),
+                                    description: "Alpine / Nura OS Package".to_string(),
+                                    pkg_type: "native".to_string(),
+                                });
+                            }
+                        }
+                    }
+                }
+            }
             _ => {
                 // Fallback attempt: dpkg or rpm
                 if let Ok((code, stdout, _)) = HostBridge::run_command("dpkg-query", &["-W", "-f=${Package}\t${Version}\t${Installed-Size}\t${binary:Summary}\n"]) {
@@ -596,9 +614,44 @@ impl PackageManager {
     }
 }
 
+fn parse_apk_info_line(line: &str) -> Option<(String, String)> {
+    let trimmed = line.trim();
+    if trimmed.is_empty() {
+        return None;
+    }
+    let bytes = trimmed.as_bytes();
+    for i in (1..bytes.len().saturating_sub(1)).rev() {
+        if bytes[i] == b'-' && bytes[i + 1].is_ascii_digit() {
+            let name = &trimmed[..i];
+            let version = &trimmed[i + 1..];
+            if !name.is_empty() && !version.is_empty() {
+                return Some((name.to_string(), version.to_string()));
+            }
+        }
+    }
+    None
+}
+
 #[cfg(test)]
 mod tests {
-    use super::PackageManager;
+    use super::{parse_apk_info_line, PackageManager};
+
+    #[test]
+    fn parses_apk_info_lines() {
+        assert_eq!(
+            parse_apk_info_line("postmarketos-ui-phosh-1.2.3-r0"),
+            Some(("postmarketos-ui-phosh".to_string(), "1.2.3-r0".to_string()))
+        );
+        assert_eq!(
+            parse_apk_info_line("busybox-1.36.1-r29"),
+            Some(("busybox".to_string(), "1.36.1-r29".to_string()))
+        );
+        assert_eq!(
+            parse_apk_info_line("libstdc++-14.2.0-r4"),
+            Some(("libstdc++".to_string(), "14.2.0-r4".to_string()))
+        );
+        assert_eq!(parse_apk_info_line(""), None);
+    }
 
     #[test]
     fn parses_uv_tool_list() {

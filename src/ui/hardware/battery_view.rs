@@ -112,14 +112,13 @@ pub fn build_battery_view(
     report_actions_box.append(&export_report_btn);
 
     let report_action_row = adw::ActionRow::builder()
-        .title("Generate &amp; Export Battery Report")
+        .title("Generate & Export Battery Report")
         .subtitle(&format!(
             "{} battery unit(s) detected — copy formatted Markdown or save to ~/Documents",
             batteries.len()
         ))
         .use_markup(false)
         .build();
-    report_action_row.set_title("Generate & Export Battery Report");
     report_action_row.add_prefix(&gtk4::Image::from_icon_name("document-properties-symbolic"));
     report_action_row.add_suffix(&report_actions_box);
     report_grp.add(&report_action_row);

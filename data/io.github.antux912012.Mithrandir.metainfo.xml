@@ -91,6 +91,11 @@
   </branding>
   <content_rating type="oars-1.1" />
   <releases>
+    <release version="1.7.4" date="2026-12-25">
+      <description>
+        <p>Add GNU/Linux mobile OS compatibility (Nura OS / postmarketOS, Ubuntu Touch / UBports, Mobian, Droidian, PureOS), native apk package listing, 4 reversible mobile optimizations, GNOME 51 mobile layout polish, and Adwaita icon theme inheritance.</p>
+      </description>
+    </release>
     <release version="1.7.3" date="2026-12-25">
       <description>
         <p>Migrate PreferencesWindow to PreferencesDialog and @define-color to CSS custom properties for Libadwaita 1.8+/GNOME 51.</p>

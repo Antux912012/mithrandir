@@ -50,7 +50,7 @@ pub fn parse_os_release(content: &str) -> OsDetails {
 
     let distro = match id.as_str() {
         "debian" => LinuxDistro::Debian,
-        "ubuntu" | "linuxmint" | "pop" => LinuxDistro::Ubuntu,
+        "ubuntu" | "linuxmint" | "pop" | "ubuntu-touch" | "ubports" => LinuxDistro::Ubuntu,
         "fedora" | "rhel" | "rocky" | "almalinux" | "centos" | "nobara" => LinuxDistro::Fedora,
         "arch" | "manjaro" | "endeavouros" => LinuxDistro::Arch,
         "cachyos" => LinuxDistro::CachyOS,
@@ -58,7 +58,7 @@ pub fn parse_os_release(content: &str) -> OsDetails {
         "gentoo" | "funtoo" | "calculate" => LinuxDistro::Gentoo,
         "openmandriva" | "mandriva" | "mageia" | "rosa" => LinuxDistro::Mandriva,
         "nixos" => LinuxDistro::NixOS,
-        "alpine" => LinuxDistro::Alpine,
+        "alpine" | "postmarketos" | "pmos" | "nura" | "nuraos" => LinuxDistro::Alpine,
         _ => {
             if id_like.iter().any(|s| s == "fedora" || s == "rhel") {
                 LinuxDistro::Fedora
@@ -72,6 +72,11 @@ pub fn parse_os_release(content: &str) -> OsDetails {
                 LinuxDistro::Gentoo
             } else if id_like.iter().any(|s| s == "mandriva" || s == "mageia") {
                 LinuxDistro::Mandriva
+            } else if id_like
+                .iter()
+                .any(|s| s == "alpine" || s == "postmarketos" || s == "nura")
+            {
+                LinuxDistro::Alpine
             } else {
                 LinuxDistro::Unknown
             }
@@ -119,6 +124,76 @@ pub fn detect_os() -> OsDetails {
         .clone()
 }
 
+impl OsDetails {
+    /// Returns true if the detected OS is Nura OS or postmarketOS (formerly postmarketOS).
+    pub fn is_nura_or_pmos(&self) -> bool {
+        matches!(self.id.as_str(), "postmarketos" | "pmos" | "nura" | "nuraos")
+            || {
+                let pretty = self.pretty_name.to_lowercase();
+                pretty.contains("postmarketos") || pretty.contains("nura")
+            }
+    }
+
+    /// Returns true if the detected OS is Ubuntu Touch (UBports / Lomiri).
+    pub fn is_ubuntu_touch(&self) -> bool {
+        matches!(self.id.as_str(), "ubuntu-touch" | "ubports")
+            || {
+                let pretty = self.pretty_name.to_lowercase();
+                pretty.contains("ubuntu touch") || pretty.contains("ubports")
+            }
+    }
+
+    /// Returns true if the detected OS is a known GNU/Linux mobile distribution.
+    pub fn is_linux_mobile_distro(&self) -> bool {
+        self.is_nura_or_pmos()
+            || self.is_ubuntu_touch()
+            || matches!(self.id.as_str(), "mobian" | "droidian" | "pureos")
+            || {
+                let pretty = self.pretty_name.to_lowercase();
+                pretty.contains("mobian")
+                    || pretty.contains("droidian")
+                    || pretty.contains("pureos")
+            }
+    }
+}
+
+/// Helper to check whether a desktop name corresponds to a GNU/Linux mobile shell.
+pub fn is_mobile_desktop_name(val: &str) -> bool {
+    let lower = val.to_lowercase();
+    lower.contains("phosh")
+        || lower.contains("gnome-mobile")
+        || lower.contains("plasma-mobile")
+        || lower.contains("sxmo")
+        || lower.contains("lomiri")
+        || lower.contains("ubuntu-touch")
+        || lower.contains("unity8")
+}
+
+/// Returns true if running in a GNU/Linux mobile environment (Nura OS / postmarketOS,
+/// Ubuntu Touch / Lomiri, Mobian, Droidian, PureOS, Phosh / GNOME Mobile / Plasma Mobile / Sxmo,
+/// or devicetree handset chassis). Strictly excludes Android.
+pub fn is_mobile_env() -> bool {
+    if detect_os().is_linux_mobile_distro() {
+        return true;
+    }
+
+    for var in ["XDG_CURRENT_DESKTOP", "XDG_SESSION_DESKTOP"] {
+        if let Ok(val) = std::env::var(var) {
+            if is_mobile_desktop_name(&val) {
+                return true;
+            }
+        }
+    }
+
+    if let Ok(chassis) = fs::read_to_string("/sys/firmware/devicetree/base/chassis-type") {
+        if chassis.trim_matches('\0').trim() == "handset" {
+            return true;
+        }
+    }
+
+    false
+}
+
 /// Returns the primary administrative group ('wheel' vs 'sudo') for a given distro.
 pub fn get_admin_group_for_distro(distro: LinuxDistro) -> &'static str {
     match distro {
@@ -127,7 +202,8 @@ pub fn get_admin_group_for_distro(distro: LinuxDistro) -> &'static str {
         | LinuxDistro::Fedora
         | LinuxDistro::OpenSuse
         | LinuxDistro::Gentoo
-        | LinuxDistro::Mandriva => "wheel",
+        | LinuxDistro::Mandriva
+        | LinuxDistro::Alpine => "wheel",
         _ => "sudo",
     }
 }
@@ -138,10 +214,11 @@ pub fn get_admin_group() -> &'static str {
     get_admin_group_for_distro(details.distro)
 }
 
-/// Checks if the host has an immutable root filesystem (e.g., NixOS or ostree).
+/// Checks if the host has an immutable root filesystem (e.g., NixOS, ostree, or locked Ubuntu Touch).
 pub fn is_immutable_system() -> bool {
     let details = detect_os();
     details.distro == LinuxDistro::NixOS
+        || (details.is_ubuntu_touch() && !std::path::Path::new("/userdata/.writable_image").exists())
         || std::path::Path::new("/run/current-system").exists()
         || std::path::Path::new("/run/ostree-booted").exists()
         || std::path::Path::new("/run/host/run/ostree-booted").exists()
@@ -207,5 +284,59 @@ pub fn install_udev_rule() -> Result<String, String> {
         Ok(format!("Successfully installed udev rule to {}", target_path))
     } else {
         Err(format!("Failed to install udev rule: {}", stderr.trim()))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{
+        get_admin_group_for_distro, is_mobile_desktop_name, parse_os_release, LinuxDistro,
+    };
+
+    #[test]
+    fn detects_nura_os_as_alpine_and_nura_or_pmos() {
+        let os = parse_os_release("ID=nura\nPRETTY_NAME=\"Nura OS\"\nID_LIKE=alpine\n");
+        assert_eq!(os.distro, LinuxDistro::Alpine);
+        assert!(os.is_nura_or_pmos());
+        assert!(os.is_linux_mobile_distro());
+    }
+
+    #[test]
+    fn detects_postmarketos_as_alpine_and_nura_or_pmos() {
+        let os = parse_os_release("ID=postmarketos\nPRETTY_NAME=\"postmarketOS edge\"\nID_LIKE=alpine\n");
+        assert_eq!(os.distro, LinuxDistro::Alpine);
+        assert!(os.is_nura_or_pmos());
+        assert!(os.is_linux_mobile_distro());
+    }
+
+    #[test]
+    fn detects_id_like_alpine_as_alpine() {
+        let os = parse_os_release("ID=custom-mobile\nPRETTY_NAME=\"Custom Mobile\"\nID_LIKE=\"alpine\"\n");
+        assert_eq!(os.distro, LinuxDistro::Alpine);
+        assert!(!os.is_nura_or_pmos());
+    }
+
+    #[test]
+    fn alpine_uses_wheel_admin_group() {
+        assert_eq!(get_admin_group_for_distro(LinuxDistro::Alpine), "wheel");
+    }
+
+    #[test]
+    fn detects_ubuntu_touch_and_mobile_shells() {
+        let os = parse_os_release("ID=ubuntu-touch\nPRETTY_NAME=\"Ubuntu Touch 24.04\"\n");
+        assert_eq!(os.distro, LinuxDistro::Ubuntu);
+        assert!(os.is_ubuntu_touch());
+        assert!(os.is_linux_mobile_distro());
+        assert_eq!(get_admin_group_for_distro(os.distro), "sudo");
+
+        let mobian = parse_os_release("ID=mobian\nPRETTY_NAME=\"Mobian GNU/Linux\"\nID_LIKE=debian\n");
+        assert_eq!(mobian.distro, LinuxDistro::Debian);
+        assert!(mobian.is_linux_mobile_distro());
+
+        assert!(is_mobile_desktop_name("Lomiri"));
+        assert!(is_mobile_desktop_name("Phosh:GNOME"));
+        assert!(is_mobile_desktop_name("gnome-mobile"));
+        assert!(is_mobile_desktop_name("unity8"));
+        assert!(!is_mobile_desktop_name("GNOME"));
     }
 }

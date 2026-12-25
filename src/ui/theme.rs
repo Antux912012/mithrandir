@@ -156,6 +156,11 @@ impl ThemeManager {
                     background-color: {hex};
                     border-radius: 4px;
                 }}
+
+                .mobile-compact .navigation-sidebar row {{
+                    min-height: 44px;
+                    margin: 3px 6px;
+                }}
                 "#,
                 name = accent.name,
                 hex = accent.hex,
@@ -217,6 +222,11 @@ impl ThemeManager {
                 progressbar > trough > progress {{
                     background-color: {hex};
                     border-radius: 4px;
+                }}
+
+                .mobile-compact .navigation-sidebar row {{
+                    min-height: 44px;
+                    margin: 3px 6px;
                 }}
                 "#,
                 name = accent.name,
