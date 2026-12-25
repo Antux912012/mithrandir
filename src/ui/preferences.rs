@@ -4,7 +4,7 @@ use gtk4::{
 };
 use libadwaita as adw;
 use adw::prelude::*;
-use adw::{ActionRow, ComboRow, PreferencesGroup, PreferencesPage, PreferencesWindow, SpinRow, SwitchRow};
+use adw::{ActionRow, ComboRow, PreferencesDialog as AdwPreferencesDialog, PreferencesGroup, PreferencesPage, SpinRow, SwitchRow};
 use std::rc::Rc;
 use crate::backend::graphics::GraphicsManager;
 use crate::backend::settings::AppSettings;
@@ -13,16 +13,14 @@ use crate::ui::theme::{ThemeManager, GNOME_ACCENTS};
 pub struct PreferencesDialog;
 
 impl PreferencesDialog {
-    pub fn build<F>(parent: &adw::ApplicationWindow, on_tab_visibility_changed: F) -> PreferencesWindow
+    pub fn build<F>(_parent: &adw::ApplicationWindow, on_tab_visibility_changed: F) -> AdwPreferencesDialog
     where
         F: FnMut() + 'static,
     {
-        let win = PreferencesWindow::builder()
-            .transient_for(parent)
-            .modal(true)
+        let win = AdwPreferencesDialog::builder()
             .title("Preferences")
-            .default_width(680)
-            .default_height(540)
+            .content_width(680)
+            .content_height(540)
             .build();
 
         let settings = AppSettings::get();

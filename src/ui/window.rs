@@ -530,7 +530,7 @@ impl MithrandirWindow {
                         }
                     }
                 });
-                dlg.present();
+                dlg.present(Some(&win));
             }
         });
 
@@ -695,7 +695,7 @@ impl MithrandirWindow {
                     gtk4::glib::ControlFlow::Continue
                 } else {
                     let dlg = PreferencesDialog::build(&win_cap, || {});
-                    dlg.present();
+                    dlg.present(Some(&win_cap));
                     let dlg_w = dlg.clone().upcast::<gtk4::Widget>();
                     let out_dir_pref = out_dir.clone();
                     let win_quit = win_cap.clone();

@@ -91,6 +91,11 @@
   </branding>
   <content_rating type="oars-1.1" />
   <releases>
+    <release version="1.7.3" date="2026-12-25">
+      <description>
+        <p>Migrate PreferencesWindow to PreferencesDialog and @define-color to CSS custom properties for Libadwaita 1.8+/GNOME 51.</p>
+      </description>
+    </release>
     <release version="1.7.2" date="2026-12-24">
       <description>
         <p>GNOME 51 / Python 3.14 runtime migration and version harmonization.</p>

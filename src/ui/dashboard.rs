@@ -2,12 +2,12 @@ use gtk4::glib;
 use gtk4::prelude::*;
 use gtk4::{
     Adjustment, Align, Box as GtkBox, Button, FlowBox, Image, Label, ListBox, Orientation,
-    ProgressBar, ScrolledWindow, SelectionMode, Window,
+    ProgressBar, ScrolledWindow, SelectionMode,
 };
 use libadwaita as adw;
 use adw::prelude::*;
 use adw::{
-    ActionRow, Clamp, PreferencesGroup, PreferencesPage, PreferencesWindow, SpinRow, SwitchRow,
+    ActionRow, Clamp, PreferencesDialog, PreferencesGroup, PreferencesPage, SpinRow, SwitchRow,
     Toast, ToastOverlay,
 };
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -254,16 +254,11 @@ impl DashboardPage {
         // Personalise Smart Boost Dialog state & handler (backed by AppSettings)
         pers_btn.connect_clicked(move |btn| {
             let cur_settings = AppSettings::get();
-            let dialog = PreferencesWindow::builder()
+            let dialog = PreferencesDialog::builder()
                 .title("Personalise Smart Boost")
-                .modal(true)
-                .default_width(500)
-                .default_height(420)
+                .content_width(500)
+                .content_height(420)
                 .build();
-
-            if let Some(root) = btn.root().and_then(|r| r.downcast::<Window>().ok()) {
-                dialog.set_transient_for(Some(&root));
-            }
 
             let page = PreferencesPage::new();
             let group = PreferencesGroup::builder()
@@ -317,7 +312,7 @@ impl DashboardPage {
 
             page.add(&group);
             dialog.add(&page);
-            dialog.present();
+            dialog.present(Some(btn));
         });
 
         // 2. Real-Time System Sensors (9 Square MetricTile Cards)

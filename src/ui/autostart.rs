@@ -1,10 +1,10 @@
 use gtk4::prelude::*;
 use gtk4::{
-    Align, Box as GtkBox, Button, Image, Orientation, ScrolledWindow, Switch, Window,
+    Align, Box as GtkBox, Button, Image, Orientation, ScrolledWindow, Switch,
 };
 use libadwaita as adw;
 use adw::prelude::*;
-use adw::{ActionRow, ButtonContent, Clamp, EntryRow, PreferencesGroup, PreferencesPage, PreferencesWindow, SwitchRow};
+use adw::{ActionRow, ButtonContent, Clamp, EntryRow, PreferencesDialog, PreferencesGroup, PreferencesPage, SwitchRow};
 use std::cell::RefCell;
 use std::rc::Rc;
 use crate::backend::autostart::AutostartManager;
@@ -150,15 +150,11 @@ impl AutostartPage {
 
         let reload_for_add = reload_entries.clone();
         add_btn.connect_clicked(move |btn| {
-            let dlg = PreferencesWindow::builder()
+            let dlg = PreferencesDialog::builder()
                 .title("Add Startup Application")
-                .modal(true)
-                .default_width(460)
-                .default_height(320)
+                .content_width(460)
+                .content_height(320)
                 .build();
-            if let Some(root) = btn.root().and_then(|r| r.downcast::<Window>().ok()) {
-                dlg.set_transient_for(Some(&root));
-            }
 
             let page = PreferencesPage::new();
             let form_grp = PreferencesGroup::builder()
@@ -198,7 +194,7 @@ impl AutostartPage {
 
             page.add(&form_grp);
             dlg.add(&page);
-            dlg.present();
+            dlg.present(Some(btn));
         });
 
         reload_entries();

@@ -102,8 +102,10 @@ impl ThemeManager {
             format!(
                 r#"
                 /* Mithrandir GNOME / Libadwaita HIG - Dark Mode ({name}) */
-                @define-color accent_color {hex};
-                @define-color accent_bg_color {hex};
+                :root {{
+                    --accent-color: {hex};
+                    --accent-bg-color: {hex};
+                }}
 
                 .navigation-sidebar {{
                     background: transparent;
@@ -162,8 +164,10 @@ impl ThemeManager {
             format!(
                 r#"
                 /* Mithrandir GNOME / Libadwaita HIG - Light Mode ({name}) */
-                @define-color accent_color {hex};
-                @define-color accent_bg_color {hex};
+                :root {{
+                    --accent-color: {hex};
+                    --accent-bg-color: {hex};
+                }}
 
                 .navigation-sidebar {{
                     background: transparent;
