@@ -1,0 +1,28 @@
+Mithrandir
+Copyright (C) 2026 Antonio De Gaetano <antux912012@users.noreply.github.com>
+
+This software is licensed under the GNU General Public License v3.0 or later
+(SPDX-License-Identifier: GPL-3.0-or-later). See `LICENSE` for the full text.
+
+NON-AFFILIATION & TRADEMARK NOTICE
+----------------------------------
+Mithrandir is an independent open-source project. It is not affiliated with,
+sponsored by, or endorsed by CachyOS, GNOME, Debian, Ubuntu, Fedora, Arch Linux,
+or any hardware vendor (Intel, AMD, NVIDIA). All product names, logos, and
+brands are property of their respective owners and are used strictly for
+identification and compatibility purposes.
+
+THIRD-PARTY LIBRARIES & DEPENDENCIES
+------------------------------------
+Mithrandir links against open-source Rust crates listed in `Cargo.toml` and
+`Cargo.lock` (including `gtk4`, `libadwaita`, `sysinfo`, `tokio`, `serde`,
+`serde_json`, `zbus`, `ksni`, `rayon`, `walkdir`, `tempfile`, `tracing`, `libc`)
+and system runtime libraries (`GTK4`, `Libadwaita`, `GLib`, `D-Bus`, `OpenSSL`,
+`Polkit`). Each dependency remains under its respective upstream license.
+
+NO WARRANTY / LIMITATION OF LIABILITY
+-------------------------------------
+System optimization, cache cleanup, firewall, DNS, kernel/sysctl, and power
+tuning actions modify local OS configuration only after explicit user action
+(and Polkit authorization for privileged operations). Provided "AS IS" without
+warranty of any kind to the maximum extent permitted by applicable law.
