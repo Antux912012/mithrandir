@@ -52,23 +52,14 @@ impl PreferencesDialog {
             check_icon.set_pixel_size(16);
             check_icon.set_visible(is_selected);
 
+            let swatch_class = format!("accent-swatch-{}", accent.id);
             let btn = Button::builder()
                 .width_request(38)
                 .height_request(38)
                 .tooltip_text(accent.name)
-                .css_classes(vec!["circular", "flat"])
+                .css_classes(vec!["circular", "flat", "accent-swatch", swatch_class.as_str()])
                 .child(&check_icon)
                 .build();
-
-            // Inject custom circular background color styling
-            let css_provider = gtk4::CssProvider::new();
-            let btn_css = format!(
-                "button.circular {{ background-color: {}; border-radius: 9999px; min-width: 38px; min-height: 38px; padding: 0; }} button.circular:hover {{ filter: brightness(1.15); }}",
-                accent.hex
-            );
-            css_provider.load_from_string(&btn_css);
-            #[allow(deprecated)]
-            btn.style_context().add_provider(&css_provider, gtk4::STYLE_PROVIDER_PRIORITY_APPLICATION);
 
             let accent_id = accent.id.to_string();
             let all_btns = accent_btns.clone();

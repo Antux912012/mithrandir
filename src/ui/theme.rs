@@ -7,74 +7,18 @@ pub struct GnomeAccent {
     pub id: &'static str,
     pub name: &'static str,
     pub hex: &'static str,
-    pub dark_header: &'static str,
-    pub dark_sidebar: &'static str,
 }
 
 pub static GNOME_ACCENTS: &[GnomeAccent] = &[
-    GnomeAccent {
-        id: "blue",
-        name: "Blue",
-        hex: "#2b7bdd",
-        dark_header: "#174272",
-        dark_sidebar: "#102a49",
-    },
-    GnomeAccent {
-        id: "teal",
-        name: "Teal",
-        hex: "#2190a4",
-        dark_header: "#114c57",
-        dark_sidebar: "#0c3239",
-    },
-    GnomeAccent {
-        id: "green",
-        name: "Green",
-        hex: "#3a944a",
-        dark_header: "#1c4e25",
-        dark_sidebar: "#13361a",
-    },
-    GnomeAccent {
-        id: "yellow",
-        name: "Yellow",
-        hex: "#c88800",
-        dark_header: "#634400",
-        dark_sidebar: "#442f00",
-    },
-    GnomeAccent {
-        id: "orange",
-        name: "Orange",
-        hex: "#ed5b00",
-        dark_header: "#762e00",
-        dark_sidebar: "#522000",
-    },
-    GnomeAccent {
-        id: "red",
-        name: "Red",
-        hex: "#e62d42",
-        dark_header: "#741721",
-        dark_sidebar: "#511017",
-    },
-    GnomeAccent {
-        id: "pink",
-        name: "Pink",
-        hex: "#d56199",
-        dark_header: "#6b314d",
-        dark_sidebar: "#492235",
-    },
-    GnomeAccent {
-        id: "purple",
-        name: "Purple",
-        hex: "#9141ac",
-        dark_header: "#492156",
-        dark_sidebar: "#33173c",
-    },
-    GnomeAccent {
-        id: "slate",
-        name: "Slate",
-        hex: "#637889",
-        dark_header: "#323c45",
-        dark_sidebar: "#22292f",
-    },
+    GnomeAccent { id: "blue", name: "Blue", hex: "#2b7bdd" },
+    GnomeAccent { id: "teal", name: "Teal", hex: "#2190a4" },
+    GnomeAccent { id: "green", name: "Green", hex: "#3a944a" },
+    GnomeAccent { id: "yellow", name: "Yellow", hex: "#c88800" },
+    GnomeAccent { id: "orange", name: "Orange", hex: "#ed5b00" },
+    GnomeAccent { id: "red", name: "Red", hex: "#e62d42" },
+    GnomeAccent { id: "pink", name: "Pink", hex: "#d56199" },
+    GnomeAccent { id: "purple", name: "Purple", hex: "#9141ac" },
+    GnomeAccent { id: "slate", name: "Slate", hex: "#637889" },
 ];
 
 thread_local! {
@@ -247,8 +191,7 @@ impl ThemeManager {
                 let is_dark = style_manager.is_dark();
 
                 let accent = Self::get_accent_by_id(accent_id);
-                let css = Self::generate_css(&accent, is_dark);
-                provider.load_from_string(&css);
+                provider.load_from_string(&Self::build_full_css(&accent, is_dark));
 
                 gtk4::style_context_add_provider_for_display(
                     &display,
@@ -264,11 +207,24 @@ impl ThemeManager {
                             let dark = sm.is_dark();
                             let cur_cfg = crate::backend::AppSettings::get();
                             let acc = Self::get_accent_by_id(&cur_cfg.accent_color);
-                            provider_clone.load_from_string(&Self::generate_css(&acc, dark));
+                            provider_clone.load_from_string(&Self::build_full_css(&acc, dark));
                         });
                     }
                 });
             });
         }
+    }
+
+    fn build_full_css(accent: &GnomeAccent, is_dark: bool) -> String {
+        let mut css = Self::generate_css(accent, is_dark);
+        css.push_str("\nbutton.accent-swatch { border-radius: 9999px; min-width: 38px; min-height: 38px; padding: 0; }\n");
+        css.push_str("button.accent-swatch:hover { filter: brightness(1.15); }\n");
+        for a in GNOME_ACCENTS {
+            css.push_str(&format!(
+                "button.accent-swatch-{} {{ background-color: {}; }}\n",
+                a.id, a.hex
+            ));
+        }
+        css
     }
 }

@@ -1,21 +1,16 @@
-<!-- gnome51-latest-release -->
-> **Latest Release (`v1.7.2` — GNOME 51 / Python 3.14):** Migrated to `org.gnome.Platform//51` with harmonized version metadata, updated Flatpak/Snapcraft packaging, and AppStream release notes.  
-> [GitHub Release](https) · [Snapcraft](//github.com/Antux912012/mithrandir/releases/tag/v1.7.1-gnome51:https://snapcraft.io/mithrandir)
-<!-- /gnome51-latest-release -->
-
 <p align="center">
   <img src="data/icons/hicolor/scalable/apps/io.github.antux912012.Mithrandir.svg" width="128" height="128" alt="Mithrandir Application Icon" />
 </p>
 
-<h1 align="center">Mithrandir 🦀</h1>
+<h1 align="center">Mithrandir</h1>
 
 <p align="center">
-  <strong>Native GTK4 & Libadwaita GNU/Linux System Optimizer, Deep Cleaner, BORE Scheduler & Power Manager</strong><br>
-  <em>Blazing-fast native execution, instant startup, and low memory overhead written in Rust.</em>
+  <strong>Native GTK4 &amp; Libadwaita GNU/Linux System Optimizer, Deep Cleaner, BORE Scheduler &amp; Power Manager</strong><br>
+  <em>Written in Rust with GTK4 and Libadwaita.</em>
 </p>
 
 <p align="center">
-  <a href="#-installation"><img src="https://img.shields.io/badge/version-1.7.0-brightgreen.svg" alt="Version" /></a>
+  <a href="#-installation"><img src="https://img.shields.io/badge/version-1.7.4-brightgreen.svg" alt="Version" /></a>
   <a href="https://www.gnu.org/licenses/gpl-3.0"><img src="https://img.shields.io/badge/License-GPL--3.0--or--later-blue.svg" alt="License: GPL-3.0-or-later" /></a>
   <a href="https://gtk.org/"><img src="https://img.shields.io/badge/GUI-GTK%204%20%7C%20Libadwaita-brightgreen.svg" alt="GTK4 & Libadwaita" /></a>
   <a href="https://www.rust-lang.org/"><img src="https://img.shields.io/badge/Rust-1.80%2B-informational.svg" alt="Rust 1.80+" /></a>
@@ -31,7 +26,7 @@
 > [!IMPORTANT]
 > **Trademark & Non-Affiliation Disclaimer**: Mithrandir is an independent open-source utility developed by Antonio (`Antux912012`) and is not affiliated with, endorsed by, or sponsored by the CachyOS, GNOME, Debian, Fedora, or Arch Linux projects.
 
-**Mithrandir** is a blazing-fast, native system optimizer, deep cleaner, telemetry monitor, BORE kernel scheduler controller, and hardware power optimizer written in **Rust** with **GTK4** and **Libadwaita**, engineered for instant startup, minimal memory footprint, and robust multi-distribution compatibility.
+**Mithrandir** is a native system optimizer, deep cleaner, telemetry monitor, BORE kernel scheduler controller, and hardware power manager written in **Rust** with **GTK4** and **Libadwaita**.
 
 > [!NOTE]
 > **What's New in v1.7.0:**

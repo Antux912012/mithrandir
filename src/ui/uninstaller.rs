@@ -125,7 +125,7 @@ impl UninstallerPage {
 
                     let uninst_btn = Button::builder()
                         .label("Uninstall")
-                        .css_classes(vec!["destructive-action"])
+                        .css_classes(vec!["flat"])
                         .valign(Align::Center)
                         .build();
 
