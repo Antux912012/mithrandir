@@ -20,7 +20,85 @@ impl SafetyGuard {
             }
         }
 
-        // Generic /home/<user> fallback (redacts all occurrences on each line)
+        // Redact Bearer, sk-, ghp_, AIza tokens, JWTs, and email addresses while preserving newlines and spacing
+        let has_sensitive = result.contains("sk-")
+            || result.contains("ghp_")
+            || result.contains("AIza")
+            || result.contains("Bearer ")
+            || result.contains('@')
+            || result.contains("eyJ");
+        if has_sensitive {
+            let had_trailing_nl = result.ends_with('\n');
+            let mut out_lines = Vec::new();
+            for line in result.lines() {
+                let mut scrubbed_line = String::with_capacity(line.len());
+                let mut idx = 0usize;
+                let bytes = line.as_bytes();
+                while idx < bytes.len() {
+                    if bytes[idx].is_ascii_whitespace() {
+                        scrubbed_line.push(bytes[idx] as char);
+                        idx += 1;
+                        continue;
+                    }
+                    let start = idx;
+                    while idx < bytes.len() && !bytes[idx].is_ascii_whitespace() {
+                        idx += 1;
+                    }
+                    let tok = &line[start..idx];
+                    let is_secret = tok.contains("sk-")
+                        || tok.contains("ghp_")
+                        || tok.contains("AIza")
+                        || (tok.split('.').count() == 3
+                            && tok.len() > 30
+                            && tok.starts_with("eyJ"));
+                    let lower_tok = tok.to_ascii_lowercase();
+                    let is_systemd_unit = lower_tok.ends_with(".service")
+                        || lower_tok.ends_with(".socket")
+                        || lower_tok.ends_with(".target")
+                        || lower_tok.ends_with(".timer");
+                    let is_email = !is_systemd_unit
+                        && tok.contains('@')
+                        && tok.contains('.')
+                        && !tok.starts_with("/home/")
+                        && !tok.contains("://");
+                    if is_secret {
+                        if let Some((k, _)) = tok.split_once('=') {
+                            scrubbed_line.push_str(k);
+                            scrubbed_line.push_str("=[REDACTED_SECRET]");
+                        } else {
+                            scrubbed_line.push_str("[REDACTED_SECRET]");
+                        }
+                    } else if is_email {
+                        scrubbed_line.push_str("[REDACTED_EMAIL]");
+                    } else {
+                        scrubbed_line.push_str(tok);
+                    }
+                }
+                let mut search_from = 0usize;
+                while let Some(rel) = scrubbed_line[search_from..].find("Bearer ") {
+                    let pos = search_from + rel;
+                    let tok_start = pos + 7;
+                    let tok_end = scrubbed_line[tok_start..]
+                        .find(|c: char| c.is_whitespace() || c == '"' || c == '\'')
+                        .map(|off| tok_start + off)
+                        .unwrap_or(scrubbed_line.len());
+                    if tok_end > tok_start && &scrubbed_line[tok_start..tok_end] != "[REDACTED_SECRET]" {
+                        scrubbed_line.replace_range(tok_start..tok_end, "[REDACTED_SECRET]");
+                        search_from = tok_start + "[REDACTED_SECRET]".len();
+                    } else {
+                        search_from = tok_end;
+                    }
+                }
+                out_lines.push(scrubbed_line);
+            }
+            result = out_lines.join("\n");
+            if had_trailing_nl {
+                result.push('\n');
+            }
+        }
+
+        // Generic /home/<user> fallback (redacts all occurrences on each line, including bare /home/<user> at EOL)
+        let had_trailing_nl = result.ends_with('\n');
         let mut lines = Vec::new();
         for line in result.lines() {
             let mut modified_line = line.to_string();
@@ -31,20 +109,25 @@ impl SafetyGuard {
                 };
                 let pos = search_from + rel_pos;
                 let rest = &modified_line[pos + 6..];
-                if let Some(end_slash) = rest.find('/') {
-                    let user_part = &rest[..end_slash];
-                    if !user_part.is_empty() && user_part != "[REDACTED_USER]" {
-                        let end_pos = pos + 6 + end_slash;
-                        modified_line.replace_range(pos..end_pos, "/home/[REDACTED_USER]");
-                        search_from = pos + "/home/[REDACTED_USER]".len();
-                        continue;
-                    }
+                let end_off = rest
+                    .find(|c: char| c == '/' || c.is_whitespace() || c == '"' || c == '\'' || c == ':')
+                    .unwrap_or(rest.len());
+                let user_part = &rest[..end_off];
+                if !user_part.is_empty() && user_part != "[REDACTED_USER]" {
+                    let end_pos = pos + 6 + end_off;
+                    modified_line.replace_range(pos..end_pos, "/home/[REDACTED_USER]");
+                    search_from = pos + "/home/[REDACTED_USER]".len();
+                    continue;
                 }
                 search_from = pos + 6;
             }
             lines.push(modified_line);
         }
-        lines.join("\n")
+        let mut out = lines.join("\n");
+        if had_trailing_nl {
+            out.push('\n');
+        }
+        out
     }
 
     /// Validates proposed terminal commands against dangerous or destructive patterns.
@@ -93,13 +176,16 @@ impl SafetyGuard {
         }
 
         if bin == "find"
-            && tokens[idx + 1..]
-                .iter()
-                .any(|t| *t == "-delete" || *t == "-exec" || *t == "-execdir" || *t == "-ok")
+            && tokens[idx + 1..].iter().any(|t| {
+                matches!(
+                    *t,
+                    "-delete" | "-exec" | "-execdir" | "-ok" | "-fprintf" | "-fprint" | "-fprint0" | "-fls"
+                )
+            })
         {
             return (
                 false,
-                "Blocked 'find' with -delete or -exec flags.".to_string(),
+                "Blocked 'find' with write or exec flags.".to_string(),
             );
         }
 
@@ -160,7 +246,14 @@ impl SafetyGuard {
         let args: Vec<String> = rest[1..].iter().map(|s| (*s).to_string()).collect();
         if bin == "cat" {
             for a in &args {
-                if a.contains("shadow") || a.contains("sudoers") || a.contains(".ssh") {
+                if a.contains("shadow")
+                    || a.contains("gshadow")
+                    || a.contains("sudoers")
+                    || a.contains(".ssh")
+                    || a.contains("/environ")
+                    || a.contains("ai_profiles.json")
+                    || a.contains("mithrandir")
+                {
                     return Err("Refusing to read sensitive system/credential file".to_string());
                 }
             }
@@ -186,5 +279,10 @@ mod tests {
         assert!(SafetyGuard::is_command_safe("systemctl status NetworkManager").0);
         assert!(SafetyGuard::parse_allowlisted_command("sudo mithrandir --apply-kernel-state --bore 1").is_ok());
         assert!(SafetyGuard::parse_allowlisted_command("echo 1 | sudo tee /etc/sudoers").is_err());
+        let redacted = SafetyGuard::redact_pii("key=sk-1234567890 token ghp_abcdef123456 user@example.com");
+        assert!(!redacted.contains("sk-1234567890"));
+        assert!(!redacted.contains("ghp_abcdef123456"));
+        assert!(!redacted.contains("user@example.com"));
+        assert!(SafetyGuard::redact_pii("Authorization: Bearer supersecret123").contains("[REDACTED_SECRET]"));
     }
 }

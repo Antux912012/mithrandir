@@ -373,6 +373,8 @@ impl ElrondOptimizer {
 }
 
 static MANAGED_CHILD: OnceLock<Mutex<Option<Child>>> = OnceLock::new();
+static STDERR_RING: OnceLock<Mutex<Vec<u8>>> = OnceLock::new();
+const MAX_STDERR_RING: usize = 16 * 1024;
 
 pub struct ElrondEngineController;
 
@@ -381,6 +383,12 @@ impl ElrondEngineController {
 
     fn child_lock() -> &'static Mutex<Option<Child>> {
         MANAGED_CHILD.get_or_init(|| Mutex::new(None))
+    }
+
+    pub fn last_stderr_tail() -> String {
+        let lock = STDERR_RING.get_or_init(|| Mutex::new(Vec::new()));
+        let guard = lock.lock().unwrap_or_else(|e| e.into_inner());
+        String::from_utf8_lossy(&guard).into_owned()
     }
 
     pub fn find_llama_server_binary() -> Option<String> {
@@ -468,11 +476,30 @@ impl ElrondEngineController {
         let arg_refs: Vec<&str> = args.iter().map(|s| s.as_str()).collect();
 
         let mut cmd = HostBridge::wrap_command(&bin, &arg_refs);
-        let child = cmd
+        let mut child = cmd
             .stdout(Stdio::null())
-            .stderr(Stdio::null())
+            .stderr(Stdio::piped())
             .spawn()
             .map_err(|e| format!("Failed to launch llama-server: {}", e))?;
+
+        if let Some(mut stderr) = child.stderr.take() {
+            std::thread::spawn(move || {
+                use std::io::Read;
+                let ring = STDERR_RING.get_or_init(|| Mutex::new(Vec::new()));
+                let mut buf = [0u8; 1024];
+                while let Ok(n) = stderr.read(&mut buf) {
+                    if n == 0 {
+                        break;
+                    }
+                    let mut guard = ring.lock().unwrap_or_else(|e| e.into_inner());
+                    guard.extend_from_slice(&buf[..n]);
+                    if guard.len() > MAX_STDERR_RING {
+                        let excess = guard.len() - MAX_STDERR_RING;
+                        guard.drain(0..excess);
+                    }
+                }
+            });
+        }
 
         let mut guard = Self::child_lock().lock().unwrap_or_else(|e| e.into_inner());
         *guard = Some(child);
@@ -487,6 +514,21 @@ impl ElrondEngineController {
     pub fn stop_managed_server() {
         let mut guard = Self::child_lock().lock().unwrap_or_else(|e| e.into_inner());
         if let Some(mut child) = guard.take() {
+            #[cfg(unix)]
+            {
+                let pid = child.id() as i32;
+                if pid > 1 {
+                    // SAFETY: `pid` belongs to our spawned child process.
+                    unsafe { libc::kill(pid, libc::SIGTERM) };
+                }
+            }
+            let deadline = std::time::Instant::now() + std::time::Duration::from_secs(3);
+            while std::time::Instant::now() < deadline {
+                if let Ok(Some(_)) = child.try_wait() {
+                    return;
+                }
+                std::thread::sleep(std::time::Duration::from_millis(50));
+            }
             let _ = child.kill();
             let _ = child.wait();
         }

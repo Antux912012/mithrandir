@@ -29,9 +29,10 @@ if [[ "${TARGET_ARCH}" == "aarch64" || "${TARGET_ARCH}" == "arm64" ]]; then
 else
   RPM_ARCH="x86_64"
   BIN_REL="target/release/mithrandir"
+  HELPER_REL="target/release/mithrandir-glamdring-helper"
   BIN_PATH="${ROOT_DIR}/${BIN_REL}"
   RUST_IMAGE="localhost/mithrandir-rust-builder:latest"
-  CARGO_CMD="cargo build --release --features gui"
+  CARGO_CMD="cargo build --release --features 'gui,ai'"
 fi
 RPM_NAME="mithrandir-${VERSION}-1.${RPM_ARCH}.rpm"
 
@@ -66,6 +67,7 @@ optimization assistant written in Rust with GTK4 and Libadwaita.
 
 %install
 mkdir -p %{buildroot}%{_bindir}
+mkdir -p %{buildroot}%{_libexecdir}
 mkdir -p %{buildroot}%{_datadir}/applications
 mkdir -p %{buildroot}%{_datadir}/glib-2.0/schemas
 mkdir -p %{buildroot}%{_datadir}/metainfo
@@ -74,6 +76,9 @@ mkdir -p %{buildroot}%{_datadir}/icons/hicolor
 mkdir -p %{buildroot}%{_udevrulesdir}
 
 install -m 755 /workspace/${BIN_REL} %{buildroot}%{_bindir}/mithrandir
+if [ -f /workspace/${HELPER_REL:-target/release/mithrandir-glamdring-helper} ]; then
+  install -m 755 /workspace/${HELPER_REL:-target/release/mithrandir-glamdring-helper} %{buildroot}%{_libexecdir}/mithrandir-glamdring-helper
+fi
 ln -sf /usr/bin/mithrandir %{buildroot}%{_bindir}/mithrandir-rs
 install -m 644 /workspace/data/${APP_ID}.desktop %{buildroot}%{_datadir}/applications/${APP_ID}.desktop
 install -m 644 /workspace/data/${APP_ID}.gschema.xml %{buildroot}%{_datadir}/glib-2.0/schemas/${APP_ID}.gschema.xml
@@ -89,6 +94,7 @@ cp -r /workspace/data/icons/hicolor/* %{buildroot}%{_datadir}/icons/hicolor/
 %files
 %{_bindir}/mithrandir
 %{_bindir}/mithrandir-rs
+%{_libexecdir}/mithrandir-glamdring-helper
 %{_datadir}/applications/${APP_ID}.desktop
 %{_datadir}/glib-2.0/schemas/${APP_ID}.gschema.xml
 %{_datadir}/metainfo/${APP_ID}.metainfo.xml

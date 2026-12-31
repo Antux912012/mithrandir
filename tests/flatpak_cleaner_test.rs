@@ -4,8 +4,8 @@ use std::os::unix::fs::symlink;
 use std::path::Path;
 use tempfile::tempdir;
 use mithrandir::{
-    clean_flatpak_app_cache, clean_flatpak_cache, clean_flatpak_cache_with_running,
-    is_safe_flatpak_cache_path, scan_flatpak_cache,
+    clean_flatpak_app_cache, clean_flatpak_cache_with_running,
+    is_safe_flatpak_cache_path, scan_flatpak_cache_with_running,
 };
 
 #[test]
@@ -49,12 +49,13 @@ fn test_flatpak_safe_cleaning_preserves_zen_and_profiles() {
     fs::write(&backup_file, b"mozLz40\0mock_bookmarks").unwrap();
 
     // Scan should only count un-protected files (dummy_cache.bin)
-    let (scanned_bytes, scanned_count) = scan_flatpak_cache(var_app);
+    let empty_running = HashSet::new();
+    let (scanned_bytes, scanned_count) = scan_flatpak_cache_with_running(var_app, &empty_running);
     assert_eq!(scanned_count, 1, "Only dummy_cache.bin should be marked for deletion");
     assert_eq!(scanned_bytes, b"volatile_network_cache_block_12345".len() as u64);
 
     // Run clean
-    let (freed_bytes, freed_count) = clean_flatpak_cache(var_app);
+    let (freed_bytes, freed_count) = clean_flatpak_cache_with_running(var_app, &empty_running);
     assert_eq!(freed_count, 1);
     assert_eq!(freed_bytes, b"volatile_network_cache_block_12345".len() as u64);
 
@@ -186,4 +187,12 @@ fn test_is_safe_flatpak_cache_path() {
     assert!(!is_safe_flatpak_cache_path(&cache_root.join("cookies.sqlite"), cache_root));
     assert!(!is_safe_flatpak_cache_path(&cache_root.join("prefs.js"), cache_root));
     assert!(!is_safe_flatpak_cache_path(&cache_root.join("bookmarkbackups/data.bin"), cache_root));
+
+    // Dangling symlink with .. escape must be rejected
+    let temp = tempdir().expect("Failed to create temp dir");
+    let croot = temp.path().join("app/cache");
+    fs::create_dir_all(&croot).unwrap();
+    let escape_link = croot.join("dangling_escape");
+    symlink("../../nonexistent_secret", &escape_link).unwrap();
+    assert!(!is_safe_flatpak_cache_path(&escape_link, &croot));
 }

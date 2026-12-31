@@ -44,11 +44,11 @@ pub fn is_safe_flatpak_cache_path(path: &Path, app_cache_root: &Path) -> bool {
 
             let norm_resolved = match resolved.canonicalize() {
                 Ok(c) => c,
-                Err(_) => resolved,
+                Err(_) => crate::cleaners::flatpak_guard::normalize_lexical(&resolved),
             };
             let norm_root = match app_cache_root.canonicalize() {
                 Ok(c) => c,
-                Err(_) => app_cache_root.to_path_buf(),
+                Err(_) => crate::cleaners::flatpak_guard::normalize_lexical(app_cache_root),
             };
 
             if !norm_resolved.starts_with(&norm_root) {
@@ -156,8 +156,10 @@ pub fn scan_flatpak_app_cache(app_dir: &Path) -> (u64, usize) {
 }
 
 /// Scans all Flatpak application caches inside `base_var_app_dir` (typically `~/.var/app`).
-pub fn scan_flatpak_cache(base_var_app_dir: &Path) -> (u64, usize) {
-    scan_flatpak_cache_with_running(base_var_app_dir, &get_running_flatpaks())
+/// Fails closed if `flatpak ps` fails.
+pub fn scan_flatpak_cache(base_var_app_dir: &Path) -> Result<(u64, usize), String> {
+    let running = get_running_flatpaks()?;
+    Ok(scan_flatpak_cache_with_running(base_var_app_dir, &running))
 }
 
 /// Scans Flatpak application caches, skipping running application IDs.
@@ -186,8 +188,10 @@ pub fn scan_flatpak_cache_with_running(base_var_app_dir: &Path, running_apps: &H
 }
 
 /// Safely cleans all Flatpak application caches inside `base_var_app_dir`.
-pub fn clean_flatpak_cache(base_var_app_dir: &Path) -> (u64, usize) {
-    clean_flatpak_cache_with_running(base_var_app_dir, &get_running_flatpaks())
+/// Fails closed if `flatpak ps` fails.
+pub fn clean_flatpak_cache(base_var_app_dir: &Path) -> Result<(u64, usize), String> {
+    let running = get_running_flatpaks()?;
+    Ok(clean_flatpak_cache_with_running(base_var_app_dir, &running))
 }
 
 /// Cleans Flatpak application caches, skipping running application IDs.
@@ -224,7 +228,7 @@ pub fn scan_system_flatpak_caches() -> (u64, usize) {
 
     if let Ok(home) = std::env::var("HOME") {
         let user_cache = PathBuf::from(home).join(".cache/flatpak");
-        if user_cache.exists() && user_cache.is_dir() {
+        if user_cache.exists() && !user_cache.is_symlink() && user_cache.is_dir() {
             for entry in WalkDir::new(&user_cache).follow_links(false).into_iter().flatten() {
                 if entry.file_type().is_file() || entry.file_type().is_symlink() {
                     total_bytes += entry.metadata().map(|m| m.len()).unwrap_or(0);
@@ -259,7 +263,7 @@ pub fn clean_system_flatpak_caches() -> (u64, usize) {
 
     if let Ok(home) = std::env::var("HOME") {
         let user_cache = PathBuf::from(home).join(".cache/flatpak");
-        if user_cache.exists() && user_cache.is_dir() {
+        if user_cache.exists() && !user_cache.is_symlink() && user_cache.is_dir() {
             for entry in WalkDir::new(&user_cache).contents_first(true).follow_links(false).into_iter().flatten() {
                 let p = entry.path();
                 if p == user_cache {
@@ -323,14 +327,14 @@ pub fn get_default_var_app_dir() -> PathBuf {
     }
 }
 
-pub fn scan_default_flatpak_cache() -> (u64, usize) {
-    let (app_b, app_c) = scan_flatpak_cache(&get_default_var_app_dir());
+pub fn scan_default_flatpak_cache() -> Result<(u64, usize), String> {
+    let (app_b, app_c) = scan_flatpak_cache(&get_default_var_app_dir())?;
     let (sys_b, sys_c) = scan_system_flatpak_caches();
-    (app_b + sys_b, app_c + sys_c)
+    Ok((app_b + sys_b, app_c + sys_c))
 }
 
-pub fn clean_default_flatpak_cache() -> (u64, usize) {
-    let (app_b, app_c) = clean_flatpak_cache(&get_default_var_app_dir());
+pub fn clean_default_flatpak_cache() -> Result<(u64, usize), String> {
+    let (app_b, app_c) = clean_flatpak_cache(&get_default_var_app_dir())?;
     let (sys_b, sys_c) = clean_system_flatpak_caches();
-    (app_b + sys_b, app_c + sys_c)
+    Ok((app_b + sys_b, app_c + sys_c))
 }

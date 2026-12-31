@@ -320,36 +320,63 @@ impl KernelPowerPage {
                         let krow_cap = krow.clone();
                         let group_cap = kmgmt_cap.clone();
                         rm_btn.connect_clicked(move |btn| {
-                            btn.set_sensitive(false);
-                            btn.set_label("Removing...");
                             let k_req = kernel_clone.clone();
-                            let (tx, rx) = async_channel::unbounded::<Result<String, String>>();
-                            std::thread::spawn(move || {
-                                let _ = tx.send_blocking(KernelManager::remove_kernel(&k_req));
-                            });
                             let toast_inner = toast_rc_k.clone();
                             let btn_inner = btn.clone();
                             let row_inner = krow_cap.clone();
                             let grp_inner = group_cap.clone();
-                            gtk4::glib::MainContext::default().spawn_local(async move {
-                                if let Ok(res) = rx.recv().await {
-                                    match res {
-                                        Ok(msg) => {
-                                            grp_inner.remove(&row_inner);
-                                            if let Some(ref ov) = *toast_inner {
-                                                ov.add_toast(Toast::new(&msg));
+
+                            let dialog = adw::AlertDialog::builder()
+                                .heading(format!("Remove Kernel {}?", k_req.version))
+                                .body(format!(
+                                    "Package to remove: {}.\nEnsure you have at least one working fallback kernel before continuing.",
+                                    k_req.package_name.as_deref().unwrap_or("unknown")
+                                ))
+                                .build();
+                            dialog.add_response("cancel", "Cancel");
+                            dialog.add_response("remove", "Remove Kernel");
+                            dialog.set_response_appearance("remove", adw::ResponseAppearance::Destructive);
+                            dialog.set_default_response(Some("cancel"));
+                            dialog.set_close_response("cancel");
+
+                            dialog.connect_response(None, move |_dlg, response| {
+                                if response != "remove" {
+                                    return;
+                                }
+                                btn_inner.set_sensitive(false);
+                                btn_inner.set_label("Removing...");
+                                let k_do = k_req.clone();
+                                let (tx, rx) = async_channel::unbounded::<Result<String, String>>();
+                                std::thread::spawn(move || {
+                                    let _ = tx.send_blocking(KernelManager::remove_kernel(&k_do));
+                                });
+                                let toast_res = toast_inner.clone();
+                                let btn_res = btn_inner.clone();
+                                let row_res = row_inner.clone();
+                                let grp_res = grp_inner.clone();
+                                gtk4::glib::MainContext::default().spawn_local(async move {
+                                    if let Ok(res) = rx.recv().await {
+                                        match res {
+                                            Ok(msg) => {
+                                                grp_res.remove(&row_res);
+                                                if let Some(ref ov) = *toast_res {
+                                                    ov.add_toast(Toast::new(&msg));
+                                                }
                                             }
-                                        }
-                                        Err(err) => {
-                                            btn_inner.set_sensitive(true);
-                                            btn_inner.set_label("Remove");
-                                            if let Some(ref ov) = *toast_inner {
-                                                ov.add_toast(Toast::new(&err));
+                                            Err(err) => {
+                                                btn_res.set_sensitive(true);
+                                                btn_res.set_label("Remove");
+                                                if let Some(ref ov) = *toast_res {
+                                                    ov.add_toast(Toast::new(&err));
+                                                }
                                             }
                                         }
                                     }
-                                }
+                                });
                             });
+
+                            let parent = btn.root().and_then(|r| r.downcast::<gtk4::Window>().ok());
+                            dialog.present(parent.as_ref());
                         });
 
                         krow.add_suffix(&rm_btn);

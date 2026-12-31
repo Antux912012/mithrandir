@@ -82,16 +82,78 @@ impl HostBridge {
         None
     }
 
-    /// Executes a command on the host and returns (exit_code, stdout, stderr).
+    /// Executes a command on the host with a default 30-second timeout.
     pub fn run_command(cmd: &str, args: &[&str]) -> Result<(i32, String, String), String> {
+        Self::run_command_timeout(cmd, args, std::time::Duration::from_secs(30))
+    }
+
+    /// Executes a command on the host with an explicit timeout and returns
+    /// `(exit_code, stdout, stderr)`.
+    pub fn run_command_timeout(
+        cmd: &str,
+        args: &[&str],
+        timeout: std::time::Duration,
+    ) -> Result<(i32, String, String), String> {
         let mut command = Self::wrap_command(cmd, args);
-        let output = command
-            .output()
+        command.stdout(Stdio::piped());
+        command.stderr(Stdio::piped());
+
+        let mut child = command
+            .spawn()
             .map_err(|e| format!("Failed to execute '{}': {}", cmd, e))?;
 
-        let code = output.status.code().unwrap_or(-1);
-        let stdout = String::from_utf8_lossy(&output.stdout).to_string();
-        let stderr = String::from_utf8_lossy(&output.stderr).to_string();
+        let stdout_pipe = child.stdout.take();
+        let stderr_pipe = child.stderr.take();
+
+        let out_thread = std::thread::spawn(move || -> Vec<u8> {
+            use std::io::Read;
+            let mut buf = Vec::new();
+            if let Some(mut s) = stdout_pipe {
+                let _ = s.read_to_end(&mut buf);
+            }
+            buf
+        });
+
+        let err_thread = std::thread::spawn(move || -> Vec<u8> {
+            use std::io::Read;
+            let mut buf = Vec::new();
+            if let Some(mut s) = stderr_pipe {
+                let _ = s.read_to_end(&mut buf);
+            }
+            buf
+        });
+
+        let start = std::time::Instant::now();
+        let status = loop {
+            match child.try_wait() {
+                Ok(Some(st)) => break st,
+                Ok(None) => {
+                    if start.elapsed() >= timeout {
+                        let _ = child.kill();
+                        let _ = child.wait();
+                        let _ = out_thread.join();
+                        let _ = err_thread.join();
+                        return Err(format!(
+                            "Command '{}' timed out after {}s",
+                            cmd,
+                            timeout.as_secs()
+                        ));
+                    }
+                    std::thread::sleep(std::time::Duration::from_millis(50));
+                }
+                Err(e) => {
+                    let _ = out_thread.join();
+                    let _ = err_thread.join();
+                    return Err(format!("Failed waiting for '{}': {}", cmd, e));
+                }
+            }
+        };
+
+        let stdout_bytes = out_thread.join().unwrap_or_default();
+        let stderr_bytes = err_thread.join().unwrap_or_default();
+        let code = status.code().unwrap_or(-1);
+        let stdout = String::from_utf8_lossy(&stdout_bytes).to_string();
+        let stderr = String::from_utf8_lossy(&stderr_bytes).to_string();
 
         Ok((code, stdout, stderr))
     }

@@ -24,8 +24,9 @@ if [[ "${TARGET_ARCH}" == "aarch64" || "${TARGET_ARCH}" == "arm64" ]]; then
 else
   FP_ARCH="x86_64"
   BIN_PATH="${ROOT_DIR}/target/release/mithrandir"
+  HELPER_PATH="${ROOT_DIR}/target/release/mithrandir-glamdring-helper"
   RUST_IMAGE="localhost/mithrandir-rust-builder:latest"
-  CARGO_CMD="cargo build --release --features gui"
+  CARGO_CMD="cargo build --release --features 'gui,ai'"
 fi
 BUNDLE_PATH="${ROOT_DIR}/mithrandir_${VERSION}_${FP_ARCH}.flatpak"
 
@@ -54,8 +55,11 @@ echo "==> Initializing Flatpak environment with native flatpak tool (${FP_ARCH})
 flatpak build-init --arch="${FP_ARCH}" "${BUILD_DIR}" "${APP_ID}" org.gnome.Platform org.gnome.Platform 51
 
 echo "==> Staging application files into /app..."
-mkdir -p "${BUILD_DIR}/files"/{bin,share/applications,share/glib-2.0/schemas,share/metainfo,share/icons/hicolor,share/mithrandir/screenshots,share/app-info/media/${APP_ID}}
+mkdir -p "${BUILD_DIR}/files"/{bin,libexec,share/applications,share/glib-2.0/schemas,share/metainfo,share/icons/hicolor,share/mithrandir/screenshots,share/app-info/media/${APP_ID}}
 install -m 755 "${BIN_PATH}" "${BUILD_DIR}/files/bin/mithrandir"
+if [[ -f "${HELPER_PATH:-${ROOT_DIR}/target/release/mithrandir-glamdring-helper}" ]]; then
+  install -m 755 "${HELPER_PATH:-${ROOT_DIR}/target/release/mithrandir-glamdring-helper}" "${BUILD_DIR}/files/libexec/mithrandir-glamdring-helper"
+fi
 install -m 644 "${ROOT_DIR}/data/${APP_ID}.desktop" "${BUILD_DIR}/files/share/applications/${APP_ID}.desktop"
 install -m 644 "${ROOT_DIR}/data/${APP_ID}.gschema.xml" "${BUILD_DIR}/files/share/glib-2.0/schemas/${APP_ID}.gschema.xml"
 install -m 644 "${ROOT_DIR}/data/${APP_ID}.metainfo.xml" "${BUILD_DIR}/files/share/metainfo/${APP_ID}.metainfo.xml"

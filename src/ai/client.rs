@@ -167,41 +167,28 @@ impl AIClient {
         let cfg_file = {
             let mut builder = tempfile::Builder::new();
             builder.prefix("mithrandir-curl-").suffix(".cfg");
-            let res = match cfg_dir {
+            let mut f = match cfg_dir {
                 Some(ref dir) => builder.tempfile_in(dir),
                 None => builder.tempfile(),
-            };
-            match res {
-                Ok(mut f) => {
-                    if f.write_all(cfg_content.as_bytes()).is_ok() {
-                        Some(f)
-                    } else {
-                        None
-                    }
-                }
-                Err(_) => None,
             }
+            .map_err(|e| format!("Failed to create 0600 temporary curl config: {e}"))?;
+            f.write_all(cfg_content.as_bytes())
+                .map_err(|e| format!("Failed to write temporary curl config: {e}"))?;
+            f
         };
 
-        let mut args: Vec<String> = vec![
+        let args: Vec<String> = vec![
             "-s".to_string(),
             "-X".to_string(),
             "POST".to_string(),
             "--max-time".to_string(),
             "45".to_string(),
+            "-K".to_string(),
+            cfg_file.path().to_string_lossy().to_string(),
+            endpoint.to_string(),
+            "--data-binary".to_string(),
+            "@-".to_string(),
         ];
-        if let Some(ref f) = cfg_file {
-            args.push("-K".to_string());
-            args.push(f.path().to_string_lossy().to_string());
-        } else {
-            for (k, v) in headers {
-                args.push("-H".to_string());
-                args.push(format!("{}: {}", k, v));
-            }
-        }
-        args.push(endpoint.to_string());
-        args.push("--data-binary".to_string());
-        args.push("@-".to_string());
 
         let arg_refs: Vec<&str> = args.iter().map(|s| s.as_str()).collect();
         let mut cmd = HostBridge::wrap_command("curl", &arg_refs);
@@ -212,7 +199,11 @@ impl AIClient {
         let mut child = cmd.spawn().map_err(|e| format!("Failed to spawn curl: {}", e))?;
 
         if let Some(mut stdin) = child.stdin.take() {
-            let _ = stdin.write_all(body.as_bytes());
+            if let Err(e) = stdin.write_all(body.as_bytes()) {
+                let _ = child.kill();
+                let _ = child.wait();
+                return Err(format!("Failed writing request body to curl stdin: {e}"));
+            }
         }
 
         let output = child.wait_with_output();
@@ -258,7 +249,12 @@ impl AIClient {
 
         let output = Self::run_curl_post(&endpoint, &headers, &body)?;
         if !output.status.success() {
-            return Err(format!("curl error status: {:?}", output.status.code()));
+            let stderr = String::from_utf8_lossy(&output.stderr);
+            return Err(format!(
+                "curl error status: {:?} ({})",
+                output.status.code(),
+                stderr.trim()
+            ));
         }
 
         let resp_text = String::from_utf8_lossy(&output.stdout);
@@ -322,7 +318,12 @@ impl AIClient {
 
         let output = Self::run_curl_post(&endpoint, &headers, &body)?;
         if !output.status.success() {
-            return Err(format!("Gemini curl error status: {:?}", output.status.code()));
+            let stderr = String::from_utf8_lossy(&output.stderr);
+            return Err(format!(
+                "Gemini curl error status: {:?} ({})",
+                output.status.code(),
+                stderr.trim()
+            ));
         }
         let resp_text = String::from_utf8_lossy(&output.stdout);
         let val: serde_json::Value = serde_json::from_str(&resp_text)
@@ -376,7 +377,12 @@ impl AIClient {
 
         let output = Self::run_curl_post(&endpoint, &headers, &body)?;
         if !output.status.success() {
-            return Err(format!("Claude curl error status: {:?}", output.status.code()));
+            let stderr = String::from_utf8_lossy(&output.stderr);
+            return Err(format!(
+                "Claude curl error status: {:?} ({})",
+                output.status.code(),
+                stderr.trim()
+            ));
         }
         let resp_text = String::from_utf8_lossy(&output.stdout);
         let val: serde_json::Value = serde_json::from_str(&resp_text)

@@ -12,6 +12,7 @@ use adw::{
 };
 use std::rc::Rc;
 use crate::backend::settings::AppSettings;
+#[cfg(feature = "ai")]
 use crate::ui::ai::AIPage;
 use crate::ui::autostart::AutostartPage;
 use crate::ui::btrfs::BtrfsPage;
@@ -106,18 +107,19 @@ impl MithrandirWindow {
                         built_ref.borrow_mut().insert("dashboard");
                     }
                     "cleaner" => {
-                        let p = CleanerPage::build();
+                        let p = CleanerPage::build_with_toast(Some(toast_ref.clone()));
                         stack_ref.add_titled(&p, Some("cleaner"), "Smart Cleaner");
                         built_ref.borrow_mut().insert("cleaner");
                     }
+                    #[cfg(feature = "ai")]
                     "ai" => {
                         let p = AIPage::build(Some(toast_ref.clone()));
-                        stack_ref.add_titled(&p, Some("ai"), "Elrond AI");
+                        stack_ref.add_titled(&p, Some("ai"), "AI Assistant (Elrond)");
                         built_ref.borrow_mut().insert("ai");
                     }
                     "kernel_power" => {
                         let p = KernelPowerPage::build(Some(toast_ref.clone()));
-                        stack_ref.add_titled(&p, Some("kernel_power"), "Kernel & Power");
+                        stack_ref.add_titled(&p, Some("kernel_power"), "Power and Scheduler (Glamdring)");
                         built_ref.borrow_mut().insert("kernel_power");
                     }
                     "hardware" => {
@@ -227,17 +229,18 @@ impl MithrandirWindow {
                 icon: "edit-clear-all-symbolic",
                 section: None,
             },
+            #[cfg(feature = "ai")]
             NavSpec {
                 id: "ai",
-                label: "Elrond AI",
-                subtitle: "Elrond Vulkan llama.cpp, local agents & diagnostics",
+                label: "AI Assistant (Elrond)",
+                subtitle: "Local llama.cpp, agents & diagnostics",
                 icon: "ai-elrond-symbolic",
                 section: None,
             },
             NavSpec {
                 id: "kernel_power",
-                label: "Kernel & Power",
-                subtitle: "BORE scheduler, installed kernels, DKMS & CPU governors",
+                label: "Power and Scheduler (Glamdring)",
+                subtitle: "Kernel scheduler, installed kernels & CPU governors",
                 icon: "speedometer-symbolic",
                 section: Some("PERFORMANCE & HARDWARE"),
             },
@@ -596,141 +599,6 @@ impl MithrandirWindow {
                 gtk4::glib::Propagation::Proceed
             }
         });
-
-        if let Ok(capture_dir) = std::env::var("MITHRANDIR_CAPTURE_DIR") {
-            use gtk4::gdk::prelude::TextureExt;
-            use gtk4::gsk::prelude::GskRendererExt;
-            use std::cell::Cell;
-            use std::path::PathBuf;
-            use std::time::Duration;
-
-            let out_dir = PathBuf::from(capture_dir);
-            let _ = std::fs::create_dir_all(&out_dir);
-
-            if std::env::var("MITHRANDIR_CAPTURE_RAIL").is_ok() {
-                let step = Rc::new(Cell::new(0usize));
-                let win_cap = window.clone();
-                let btn_cap = sidebar_toggle_btn.clone();
-                gtk4::glib::timeout_add_local(Duration::from_millis(700), move || {
-                    let idx = step.get();
-                    if idx == 0 {
-                        btn_cap.emit_clicked();
-                        let w_ref = win_cap.clone().upcast::<gtk4::Widget>();
-                        let out = out_dir.join("rail-collapsed.png");
-                        gtk4::glib::timeout_add_local_once(Duration::from_millis(400), move || {
-                            let paintable = gtk4::WidgetPaintable::new(Some(&w_ref));
-                            let snap = gtk4::Snapshot::new();
-                            gtk4::gdk::prelude::PaintableExt::snapshot(
-                                &paintable,
-                                &snap,
-                                w_ref.width().max(1) as f64,
-                                w_ref.height().max(1) as f64,
-                            );
-                            if let Some(node) = snap.to_node() {
-                                if let Some(renderer) = w_ref.native().and_then(|n| n.renderer()) {
-                                    let _ = renderer.render_texture(&node, None).save_to_png(out);
-                                }
-                            }
-                        });
-                        step.set(1);
-                        gtk4::glib::ControlFlow::Continue
-                    } else if idx == 1 {
-                        btn_cap.emit_clicked();
-                        let w_ref = win_cap.clone().upcast::<gtk4::Widget>();
-                        let out = out_dir.join("rail-expanded.png");
-                        let win_quit = win_cap.clone();
-                        gtk4::glib::timeout_add_local_once(Duration::from_millis(400), move || {
-                            let paintable = gtk4::WidgetPaintable::new(Some(&w_ref));
-                            let snap = gtk4::Snapshot::new();
-                            gtk4::gdk::prelude::PaintableExt::snapshot(
-                                &paintable,
-                                &snap,
-                                w_ref.width().max(1) as f64,
-                                w_ref.height().max(1) as f64,
-                            );
-                            if let Some(node) = snap.to_node() {
-                                if let Some(renderer) = w_ref.native().and_then(|n| n.renderer()) {
-                                    let _ = renderer.render_texture(&node, None).save_to_png(out);
-                                }
-                            }
-                            if let Some(app) = win_quit.application() {
-                                app.quit();
-                            }
-                        });
-                        gtk4::glib::ControlFlow::Break
-                    } else {
-                        gtk4::glib::ControlFlow::Break
-                    }
-                });
-                return window;
-            }
-
-            let pages: Vec<(&'static str, &'static str)> = vec![
-                ("dashboard", "01-dashboard.png"),
-                ("kernel_power", "02-kernel-power.png"),
-                ("cleaner", "03-cleaner.png"),
-                ("uninstaller", "04-uninstaller.png"),
-                ("ai", "06-ai-optimizer.png"),
-            ];
-
-            let step = Rc::new(Cell::new(0usize));
-            let win_cap = window.clone();
-            let lb_cap = list_box.clone();
-            let nav_cap = nav_items_rc.clone();
-
-            gtk4::glib::timeout_add_local(Duration::from_millis(900), move || {
-                let idx = step.get();
-
-                if idx < pages.len() {
-                    let (tab_id, file_name) = pages[idx];
-                    if let Some((row, _, _, _)) = nav_cap.iter().find(|(_, id, _, _)| *id == tab_id) {
-                        lb_cap.select_row(Some(row));
-                    }
-                    let w_ref = win_cap.clone().upcast::<gtk4::Widget>();
-                    let fname = file_name.to_string();
-                    let out_dir_inner = out_dir.clone();
-                    gtk4::glib::timeout_add_local_once(Duration::from_millis(600), move || {
-                        let paintable = gtk4::WidgetPaintable::new(Some(&w_ref));
-                        let snap = gtk4::Snapshot::new();
-                        let width = w_ref.width().max(1) as f64;
-                        let height = w_ref.height().max(1) as f64;
-                        gtk4::gdk::prelude::PaintableExt::snapshot(&paintable, &snap, width, height);
-                        if let Some(node) = snap.to_node() {
-                            if let Some(renderer) = w_ref.native().and_then(|n| n.renderer()) {
-                                let tex = renderer.render_texture(&node, None);
-                                let _ = tex.save_to_png(out_dir_inner.join(fname));
-                            }
-                        }
-                    });
-                    step.set(idx + 1);
-                    gtk4::glib::ControlFlow::Continue
-                } else {
-                    let dlg = PreferencesDialog::build(&win_cap, || {});
-                    dlg.present(Some(&win_cap));
-                    let dlg_w = dlg.clone().upcast::<gtk4::Widget>();
-                    let out_dir_pref = out_dir.clone();
-                    let win_quit = win_cap.clone();
-                    gtk4::glib::timeout_add_local_once(Duration::from_millis(400), move || {
-                        let paintable = gtk4::WidgetPaintable::new(Some(&dlg_w));
-                        let snap = gtk4::Snapshot::new();
-                        let width = dlg_w.width().max(1) as f64;
-                        let height = dlg_w.height().max(1) as f64;
-                        gtk4::gdk::prelude::PaintableExt::snapshot(&paintable, &snap, width, height);
-                        if let Some(node) = snap.to_node() {
-                            if let Some(renderer) = dlg_w.native().and_then(|n| n.renderer()) {
-                                let tex = renderer.render_texture(&node, None);
-                                let _ = tex.save_to_png(out_dir_pref.join("07-preferences.png"));
-                            }
-                        }
-                        dlg.close();
-                        if let Some(app) = win_quit.application() {
-                            app.quit();
-                        }
-                    });
-                    gtk4::glib::ControlFlow::Break
-                }
-            });
-        }
 
         window
     }

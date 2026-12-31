@@ -1,6 +1,43 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16" width="16" height="16">
-  <path d="M 8 1 L 9 4 L 12 5 L 9 6 L 8 9 L 7 6 L 4 5 L 7 4 Z" fill="#2e3436"/>
-  <path d="M 4 10 C 4 12 7 14 8 14 C 9 14 12 12 12 10" stroke="#2e3436" stroke-width="1.5" stroke-linecap="round" fill="none"/>
-  <circle cx="12" cy="3" r="1" fill="#2e3436"/>
-  <circle cx="3" cy="12" r="1" fill="#2e3436"/>
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+SPDX-FileCopyrightText: 2026 Antonio De Gaetano <antux912012@users.noreply.github.com>
+SPDX-License-Identifier: GPL-3.0-or-later
+Symbolic 16x16 panel icon derived from the original Mithrandir wizard hat and star emblem.
+-->
+<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 16 16">
+  <!-- Pointed wizard hat with high-contrast negative-space 4-point star cutout -->
+  <path fill="currentColor" fill-rule="evenodd" d="
+    M 10.0 0.8
+    L 13.4 3.0
+    L 10.8 3.2
+    L 11.6 6.1
+    L 15.1 7.6
+    L 14.5 8.6
+    L 0.9 5.9
+    L 5.0 4.6
+    L 7.4 1.2
+    Z
+    M 8.5 2.4
+    L 9.2 3.9
+    L 10.6 4.5
+    L 9.2 5.1
+    L 8.5 6.6
+    L 7.8 5.1
+    L 6.4 4.5
+    L 7.8 3.9
+    Z
+  "/>
+  <!-- Wizard profile, beard, and flowing hair with >= 1.1px clear separation below hat brim -->
+  <path fill="currentColor" d="
+    M 4.4 8.2
+    L 11.5 9.6
+    C 11.9 11.1 12.8 11.8 13.8 12.0
+    C 12.6 12.6 11.3 12.5 10.3 12.0
+    C 9.9 11.3 9.4 10.8 8.8 10.6
+    C 8.7 12.4 7.7 14.1 6.2 15.3
+    C 5.3 14.3 4.8 13.0 4.6 11.6
+    C 4.2 11.1 4.0 10.5 4.3 10.0
+    C 3.8 9.8 3.6 9.4 3.9 9.0
+    Z
+  "/>
 </svg>

@@ -241,7 +241,7 @@ impl DashboardPage {
         stats_row.append(&temp_box);
 
         let boost_btn = Button::builder()
-            .label("Boost Memory")
+            .label("Clean & Check PSI")
             .valign(Align::Center)
             .build();
         boost_btn.add_css_class("suggested-action");
@@ -523,12 +523,12 @@ impl DashboardPage {
                     match rx.try_recv() {
                         Ok(res) => {
                             btn.set_sensitive(true);
-                            btn.set_label("Boost Memory");
+                            btn.set_label("Clean & Check PSI");
                             is_boosting.store(false, Ordering::SeqCst);
 
                             if res.already_running {
                                 if let Some(ref overlay) = toast_overlay {
-                                    overlay.add_toast(Toast::new("Smart Boost is already running."));
+                                    overlay.add_toast(Toast::new("Memory check is already running."));
                                 }
                             } else {
                                 let status = SmartBoostEngine::get_boost_status();
@@ -537,11 +537,18 @@ impl DashboardPage {
                                 clutter_label.set_label(&format!("Temporary Files: {}", status.temp_size_str));
 
                                 if let Some(ref overlay) = toast_overlay {
-                                    let msg = format!(
-                                        "Boost Complete! Freed {:.1} MB RAM and {:.1} MB temporary files.",
-                                        res.ram_reclaimed_mb, res.disk_freed_mb
-                                    );
-                                    overlay.add_toast(Toast::new(&msg));
+                                    let psi_text = if res.psi.available {
+                                        format!(
+                                            "Memory PSI: some {:.2}% | full {:.2}%. Cleaned {:.1} MB temporary files.",
+                                            res.psi.some_avg10, res.psi.full_avg10, res.disk_freed_mb
+                                        )
+                                    } else {
+                                        format!(
+                                            "Memory PSI unavailable. Cleaned {:.1} MB temporary files.",
+                                            res.disk_freed_mb
+                                        )
+                                    };
+                                    overlay.add_toast(Toast::new(&psi_text));
                                 }
                             }
 
@@ -549,7 +556,7 @@ impl DashboardPage {
                         }
                         Err(std::sync::mpsc::TryRecvError::Disconnected) => {
                             btn.set_sensitive(true);
-                            btn.set_label("Boost Memory");
+                            btn.set_label("Clean & Check PSI");
                             is_boosting.store(false, Ordering::SeqCst);
                             glib::ControlFlow::Break
                         }
@@ -597,6 +604,9 @@ impl DashboardPage {
                             temp_size_mb: *tm,
                             temp_count: 0,
                             temp_size_str: ts.clone(),
+                            psi: crate::backend::smart_boost::PsiTelemetry::from(
+                                crate::native_ffi::read_psi_memory(),
+                            ),
                         }
                     } else {
                         let st = SmartBoostEngine::get_boost_status();

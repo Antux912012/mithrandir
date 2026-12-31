@@ -42,19 +42,38 @@ pub const STRICT_PROTECTED_APP_SUBDIRS: &[&str] = &[
 ];
 
 /// Queries running Flatpak application IDs via `flatpak ps`.
-pub fn get_running_flatpaks() -> HashSet<String> {
+/// Fails closed: returns `Err` when `flatpak ps` cannot be executed or exits non-zero.
+pub fn get_running_flatpaks() -> Result<HashSet<String>, String> {
+    let (code, stdout, stderr) = HostBridge::run_command("flatpak", &["ps", "--columns=application"])?;
+    if code != 0 {
+        return Err(format!("flatpak ps failed (exit {code}): {}", stderr.trim()));
+    }
     let mut running = HashSet::new();
-    if let Ok((code, stdout, _)) = HostBridge::run_command("flatpak", &["ps", "--columns=application"]) {
-        if code == 0 {
-            for line in stdout.lines() {
-                let trimmed = line.trim();
-                if !trimmed.is_empty() && trimmed != "APPLICATION" {
-                    running.insert(trimmed.to_string());
-                }
-            }
+    for line in stdout.lines() {
+        let trimmed = line.trim();
+        if !trimmed.is_empty() && trimmed != "APPLICATION" {
+            running.insert(trimmed.to_string());
         }
     }
-    running
+    Ok(running)
+}
+
+/// Lexically normalizes `.` and `..` components without touching the filesystem.
+pub fn normalize_lexical(path: &Path) -> std::path::PathBuf {
+    use std::path::{Component, PathBuf};
+    let mut out = PathBuf::new();
+    for comp in path.components() {
+        match comp {
+            Component::CurDir => {}
+            Component::ParentDir => {
+                if !out.pop() {
+                    out.push(comp);
+                }
+            }
+            other => out.push(other),
+        }
+    }
+    out
 }
 
 /// Checks if a file or directory inside `app_cache_root` should be protected from deletion.
@@ -75,11 +94,11 @@ pub fn is_protected_path(path: &Path, app_cache_root: &Path) -> bool {
 
             let norm_resolved = match resolved.canonicalize() {
                 Ok(c) => c,
-                Err(_) => resolved,
+                Err(_) => normalize_lexical(&resolved),
             };
             let norm_root = match app_cache_root.canonicalize() {
                 Ok(c) => c,
-                Err(_) => app_cache_root.to_path_buf(),
+                Err(_) => normalize_lexical(app_cache_root),
             };
 
             if !norm_resolved.starts_with(&norm_root) {

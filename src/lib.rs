@@ -4,12 +4,15 @@ pub mod tray;
 pub mod power;
 pub mod kernel;
 pub mod os_info;
+#[cfg(feature = "ai")]
 pub mod ai;
 pub mod hardware;
+pub mod native_ffi;
 
 #[cfg(feature = "gui")]
 pub mod ui;
 
+#[cfg(feature = "ai")]
 pub use ai::{
     AIClient, AIOptimizerEngine, AiAgentRole, AiEngineManager, AiProfile, AiTaskRecord,
     AiTaskStatus, ChatMessage, ChatResponse, LocalAgentBridge, LocalAgentStatus,
@@ -17,6 +20,7 @@ pub use ai::{
     OrcaRuntimeStatus, SafetyGuard,
 };
 
+pub use native_ffi::{CleanSummary, NaryaPsiMemory};
 pub use tray::{MithrandirTray, TrayAction};
 pub use power::{
     apply_kernel_state_privileged, apply_preset, get_active_preset, set_active_preset, PowerManager,

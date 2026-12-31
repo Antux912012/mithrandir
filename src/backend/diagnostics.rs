@@ -1,3 +1,4 @@
+#[cfg(feature = "ai")]
 use crate::ai::safety::SafetyGuard;
 use crate::backend::host_bridge::HostBridge;
 use crate::backend::monitor::SystemMonitor;
@@ -61,6 +62,19 @@ impl DiagnosticsCollector {
             journal_errors
         );
 
-        SafetyGuard::redact_pii(&report)
+        #[cfg(feature = "ai")]
+        {
+            SafetyGuard::redact_pii(&report)
+        }
+        #[cfg(not(feature = "ai"))]
+        {
+            let mut out = report;
+            if let Ok(home) = std::env::var("HOME") {
+                if !home.is_empty() && home != "/" {
+                    out = out.replace(&home, "/home/[REDACTED_USER]");
+                }
+            }
+            out
+        }
     }
 }

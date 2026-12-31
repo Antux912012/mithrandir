@@ -5,7 +5,14 @@ use std::env;
 
 fn main() {
     let args: Vec<String> = env::args().collect();
+    let is_root = unsafe { libc::geteuid() } == 0;
     let is_pkexec = env::var_os("PKEXEC_UID").is_some();
+
+    if is_root || is_pkexec {
+        eprintln!(
+            "Warning: Running /usr/bin/mithrandir as root is deprecated. Use /usr/libexec/mithrandir-glamdring-helper."
+        );
+    }
 
     if is_pkexec && args.get(1).map(|s| s.as_str()) != Some("--apply-kernel-state") {
         eprintln!("❌ Security error: privileged pkexec invocation only permits --apply-kernel-state.");
@@ -101,11 +108,19 @@ fn main() {
         let status = SmartBoostEngine::get_boost_status();
         println!("  Initial RAM: {:.1}% | Clutter: {}", status.ram_percent, status.temp_size_str);
 
-        let res = SmartBoostEngine::execute_boost(true, true);
+        let res = SmartBoostEngine::execute_boost(true, false);
         println!("✨ Boost complete!");
         println!("  RAM Reclaimed: {:.1} MB", res.ram_reclaimed_mb);
         println!("  Disk Freed:    {:.1} MB", res.disk_freed_mb);
         println!("  Current RAM:   {:.1}%", res.current_ram_percent);
+        if res.psi.available {
+            println!(
+                "  Memory PSI:    some avg10={:.2}% | full avg10={:.2}%",
+                res.psi.some_avg10, res.psi.full_avg10
+            );
+        } else {
+            println!("  Memory PSI:    unavailable on this kernel");
+        }
         return;
     }
 
@@ -148,20 +163,28 @@ fn main() {
     }
 
     if args.iter().any(|a| a == "--ai-optimize" || a == "--triage") {
-        println!("🧠 Running Mithrandir AI System Optimizer (Nemotron)...");
-        let report = mithrandir::AIOptimizerEngine::run_heuristic_optimization();
-        println!("  CPU:      {}", report.cpu_summary);
-        println!("  Memory:   {}", report.memory_summary);
-        println!("  Kernel:   {}", report.kernel_summary);
-        println!("  Storage:  {}", report.storage_summary);
-        println!("\n📋 Recommendations:");
-        for rec in &report.recommendations {
-            println!("  [{}] {}: {}", rec.category, rec.title, rec.description);
-            if let Some(ref cmd) = rec.proposed_command {
-                println!("    Fix: {}", cmd);
+        #[cfg(feature = "ai")]
+        {
+            println!("🧠 Running Mithrandir AI System Optimizer (Elrond)...");
+            let report = mithrandir::AIOptimizerEngine::run_heuristic_optimization();
+            println!("  CPU:      {}", report.cpu_summary);
+            println!("  Memory:   {}", report.memory_summary);
+            println!("  Kernel:   {}", report.kernel_summary);
+            println!("  Storage:  {}", report.storage_summary);
+            println!("\n📋 Recommendations:");
+            for rec in &report.recommendations {
+                println!("  [{}] {}: {}", rec.category, rec.title, rec.description);
+                if let Some(ref cmd) = rec.proposed_command {
+                    println!("    Fix: {}", cmd);
+                }
             }
+            return;
         }
-        return;
+        #[cfg(not(feature = "ai"))]
+        {
+            eprintln!("AI features are disabled. Rebuild with --features ai.");
+            std::process::exit(1);
+        }
     }
 
     #[cfg(feature = "gui")]
@@ -358,6 +381,7 @@ fn main() {
             .filter(|a| a != "--background" && a != "--minimized" && a != "--keep-alive")
             .collect();
 
+        #[cfg(feature = "ai")]
         app.connect_shutdown(|_| {
             mithrandir::ai::ElrondEngineController::stop_managed_server();
         });

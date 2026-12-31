@@ -32,8 +32,9 @@ else
   DEB_ARCH="amd64"
   RUST_TARGET=""
   BIN_PATH="${ROOT_DIR}/target/release/mithrandir"
+  HELPER_PATH="${ROOT_DIR}/target/release/mithrandir-glamdring-helper"
   RUST_IMAGE="${DEB_BUILDER_IMAGE}"
-  CARGO_CMD="cargo build --release --features gui"
+  CARGO_CMD="cargo build --release --features 'gui,ai'"
 fi
 DEB_NAME="mithrandir_${VERSION}_${DEB_ARCH}.deb"
 PKG_DIR="${ROOT_DIR}/target/pkg-deb-${DEB_ARCH}"
@@ -51,6 +52,7 @@ fi
 rm -rf "${PKG_DIR}"
 mkdir -p "${PKG_DIR}/DEBIAN"
 mkdir -p "${PKG_DIR}/usr/bin"
+mkdir -p "${PKG_DIR}/usr/libexec"
 mkdir -p "${PKG_DIR}/usr/share/applications"
 mkdir -p "${PKG_DIR}/usr/share/glib-2.0/schemas"
 mkdir -p "${PKG_DIR}/usr/share/metainfo"
@@ -59,6 +61,9 @@ mkdir -p "${PKG_DIR}/usr/lib/udev/rules.d"
 mkdir -p "${PKG_DIR}/usr/share/icons/hicolor"
 
 install -m 755 "${BIN_PATH}" "${PKG_DIR}/usr/bin/mithrandir"
+if [[ -f "${HELPER_PATH:-${ROOT_DIR}/target/release/mithrandir-glamdring-helper}" ]]; then
+  install -m 755 "${HELPER_PATH:-${ROOT_DIR}/target/release/mithrandir-glamdring-helper}" "${PKG_DIR}/usr/libexec/mithrandir-glamdring-helper"
+fi
 install -m 644 "${ROOT_DIR}/data/${APP_ID}.desktop" "${PKG_DIR}/usr/share/applications/${APP_ID}.desktop"
 install -m 644 "${ROOT_DIR}/data/${APP_ID}.gschema.xml" "${PKG_DIR}/usr/share/glib-2.0/schemas/${APP_ID}.gschema.xml"
 install -m 644 "${ROOT_DIR}/data/${APP_ID}.metainfo.xml" "${PKG_DIR}/usr/share/metainfo/${APP_ID}.metainfo.xml"

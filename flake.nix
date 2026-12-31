@@ -20,7 +20,7 @@
         {
           default = pkgs.rustPlatform.buildRustPackage {
             pname = "mithrandir";
-            version = "1.7.4";
+            version = "2.0.0";
 
             src = self;
 
@@ -28,7 +28,7 @@
               lockFile = ./Cargo.lock;
             };
 
-            buildFeatures = [ "gui" ];
+            buildFeatures = [ "gui" "ai" ];
 
             nativeBuildInputs = with pkgs; [
               pkg-config
@@ -50,6 +50,10 @@
 
             postInstall = ''
               ln -sf $out/bin/mithrandir $out/bin/mithrandir-rs
+              if [ -f $out/bin/mithrandir-glamdring-helper ]; then
+                mkdir -p $out/libexec
+                mv $out/bin/mithrandir-glamdring-helper $out/libexec/mithrandir-glamdring-helper
+              fi
               install -Dm644 data/io.github.antux912012.Mithrandir.desktop \
                 $out/share/applications/io.github.antux912012.Mithrandir.desktop
               install -Dm644 data/io.github.antux912012.Mithrandir.gschema.xml \

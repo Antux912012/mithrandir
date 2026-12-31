@@ -4,8 +4,8 @@ use std::sync::Mutex;
 use std::time::{Duration, Instant};
 use serde::{Deserialize, Serialize};
 use crate::backend::cleaner::CleanerEngine;
-use crate::backend::host_bridge::HostBridge;
 use crate::backend::monitor::SystemMonitor;
+use crate::native_ffi::{self, NaryaPsiMemory};
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct BoostStatus {
@@ -16,6 +16,30 @@ pub struct BoostStatus {
     pub temp_size_mb: f64,
     pub temp_count: usize,
     pub temp_size_str: String,
+    pub psi: PsiTelemetry,
+}
+
+#[derive(Debug, Clone, Copy, Default, Serialize, Deserialize)]
+pub struct PsiTelemetry {
+    pub available: bool,
+    pub some_avg10: f64,
+    pub some_avg60: f64,
+    pub some_avg300: f64,
+    pub full_avg10: f64,
+    pub full_total_us: u64,
+}
+
+impl From<NaryaPsiMemory> for PsiTelemetry {
+    fn from(p: NaryaPsiMemory) -> Self {
+        Self {
+            available: p.available,
+            some_avg10: p.some_avg10,
+            some_avg60: p.some_avg60,
+            some_avg300: p.some_avg300,
+            full_avg10: p.full_avg10,
+            full_total_us: p.full_total_us,
+        }
+    }
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -25,6 +49,7 @@ pub struct BoostResult {
     pub ram_reclaimed_mb: f64,
     pub disk_freed_mb: f64,
     pub current_ram_percent: f64,
+    pub psi: PsiTelemetry,
 }
 
 static IS_BOOSTING: AtomicBool = AtomicBool::new(false);
@@ -80,6 +105,8 @@ impl SmartBoostEngine {
             "0 MB".to_string()
         };
 
+        let psi = PsiTelemetry::from(native_ffi::read_psi_memory());
+
         BoostStatus {
             ram_percent: mem.percent,
             ram_used_mb: mem.used_mb,
@@ -88,14 +115,15 @@ impl SmartBoostEngine {
             temp_size_mb,
             temp_count,
             temp_size_str,
+            psi,
         }
     }
 
-    pub fn execute_boost(clean_temp: bool, drop_caches: bool) -> BoostResult {
-        Self::execute_boost_internal(clean_temp, drop_caches, true)
+    pub fn execute_boost(clean_temp: bool, _drop_caches: bool) -> BoostResult {
+        Self::execute_boost_internal(clean_temp)
     }
 
-    fn execute_boost_internal(clean_temp: bool, drop_caches: bool, allow_elevation: bool) -> BoostResult {
+    fn execute_boost_internal(clean_temp: bool) -> BoostResult {
         // Prevent re-entrancy / notification cascades
         if IS_BOOSTING.compare_exchange(false, true, Ordering::SeqCst, Ordering::SeqCst).is_err() {
             let mem = SystemMonitor::get_memory_info();
@@ -105,6 +133,7 @@ impl SmartBoostEngine {
                 ram_reclaimed_mb: 0.0,
                 disk_freed_mb: 0.0,
                 current_ram_percent: mem.percent,
+                psi: PsiTelemetry::from(native_ffi::read_psi_memory()),
             };
         }
         let _guard = BoostGuard;
@@ -112,7 +141,7 @@ impl SmartBoostEngine {
         let mem_before = SystemMonitor::get_memory_info();
         let (temp_before, _) = Self::get_temporary_files_size();
 
-        // 1. Clean temporary files & thumbnails
+        let mut clean_ok = true;
         if clean_temp {
             if let Ok(home) = std::env::var("HOME") {
                 if !home.is_empty() {
@@ -121,43 +150,24 @@ impl SmartBoostEngine {
                 }
             }
             CleanerEngine::clean_user_tmp();
+        } else {
+            clean_ok = true;
         }
 
-        // 2. Drop inactive pagecache (level 1 in auto-mode to preserve dentries/inodes and avoid I/O stutters;
-        //    level 3 on explicit user-initiated boost)
-        let mut drop_ok = true;
-        if drop_caches {
-            let drop_val = if allow_elevation { "3\n" } else { "1\n" };
-            unsafe { libc::sync(); }
-            if std::fs::write("/proc/sys/vm/drop_caches", drop_val).is_ok() {
-                if allow_elevation {
-                    let _ = std::fs::write("/proc/sys/vm/compact_memory", "1\n");
-                }
-            } else if allow_elevation {
-                // Only invoke interactive pkexec on explicit user-initiated boosts
-                if matches!(HostBridge::run_privileged_with_stdin(&["tee", "/proc/sys/vm/drop_caches"], drop_val), Ok((0, _, _))) {
-                    let _ = HostBridge::run_privileged_with_stdin(&["tee", "/proc/sys/vm/compact_memory"], "1\n");
-                } else {
-                    drop_ok = false;
-                }
-            } else {
-                drop_ok = false;
-            }
-        }
-
-        std::thread::sleep(Duration::from_millis(300));
         let mem_after = SystemMonitor::get_memory_info();
         let (temp_after, _) = Self::get_temporary_files_size();
+        let psi = PsiTelemetry::from(native_ffi::read_psi_memory());
 
         let ram_reclaimed = (mem_before.used_mb - mem_after.used_mb).max(0.0);
         let disk_freed_mb = ((temp_before.saturating_sub(temp_after)) as f64 / (1024.0 * 1024.0) * 10.0).round() / 10.0;
 
         BoostResult {
-            success: clean_temp || drop_ok,
+            success: clean_ok,
             already_running: false,
             ram_reclaimed_mb: (ram_reclaimed * 10.0).round() / 10.0,
             disk_freed_mb,
             current_ram_percent: mem_after.percent,
+            psi,
         }
     }
 
@@ -185,8 +195,7 @@ impl SmartBoostEngine {
 
         if ram_exceeded || temp_exceeded {
             *LAST_AUTO_BOOST.lock().unwrap_or_else(|e| e.into_inner()) = Some(now);
-            // Never trigger an interactive pkexec prompt from the background daemon.
-            let res = Self::execute_boost_internal(temp_exceeded, ram_exceeded, false);
+            let res = Self::execute_boost_internal(temp_exceeded);
             if !res.already_running {
                 return Some(res);
             }

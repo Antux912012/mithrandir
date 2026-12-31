@@ -1,6 +1,7 @@
 pub mod theme;
 pub mod dashboard;
 pub mod kernel_power;
+#[cfg(feature = "ai")]
 pub mod ai;
 pub mod cleaner;
 pub mod processes;
@@ -20,6 +21,7 @@ pub use window::MithrandirWindow;
 pub use theme::ThemeManager;
 pub use dashboard::DashboardPage;
 pub use kernel_power::KernelPowerPage;
+#[cfg(feature = "ai")]
 pub use ai::AIPage;
 pub use cleaner::CleanerPage;
 pub use processes::ProcessesPage;

@@ -9,7 +9,14 @@ fn test_cleaner_path_safety() {
     assert!(!CleanerEngine::is_path_safe(Path::new("/etc")));
     assert!(!CleanerEngine::is_path_safe(Path::new("/usr")));
     assert!(!CleanerEngine::is_path_safe(Path::new("/var")));
-    assert!(CleanerEngine::is_path_safe(Path::new("/tmp/mithrandir_test")));
+    assert!(!CleanerEngine::is_path_safe(Path::new("/tmp/mithrandir_test")));
+    if let Ok(home) = std::env::var("HOME") {
+        if !home.is_empty() {
+            assert!(CleanerEngine::is_path_safe(
+                &Path::new(&home).join(".cache/thumbnails")
+            ));
+        }
+    }
 }
 
 #[test]

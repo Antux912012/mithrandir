@@ -36,6 +36,8 @@ impl CleanerEngine {
         "pip",
     ];
 
+    /// Strict allowlist check: only known user cache roots, Flatpak/Snap cache
+    /// subdirectories, Trash, and explicit package cache directories are permitted.
     pub fn is_path_safe(target: &Path) -> bool {
         if let Ok(meta) = fs::symlink_metadata(target) {
             if meta.file_type().is_symlink() {
@@ -49,30 +51,8 @@ impl CleanerEngine {
                 Err(_) => return false,
             }
         } else {
-            target.to_path_buf()
+            crate::cleaners::flatpak_guard::normalize_lexical(target)
         };
-
-        let forbidden_exact: &[&str] = &[
-            "/", "/bin", "/boot", "/dev", "/etc", "/home", "/lib", "/lib64",
-            "/opt", "/proc", "/root", "/run", "/sbin", "/sys", "/tmp", "/usr", "/var",
-        ];
-
-        for f in forbidden_exact {
-            if canonical == Path::new(f) {
-                return false;
-            }
-        }
-
-        let forbidden_subtrees: &[&str] = &[
-            "/bin", "/boot", "/dev", "/etc", "/lib", "/lib64",
-            "/proc", "/root", "/sbin", "/sys", "/usr",
-        ];
-
-        for prefix in forbidden_subtrees {
-            if canonical.starts_with(prefix) {
-                return false;
-            }
-        }
 
         if let Ok(home) = std::env::var("HOME") {
             if !home.is_empty() {
@@ -85,11 +65,117 @@ impl CleanerEngine {
                     {
                         return false;
                     }
+                    let allowed_roots = [
+                        base.join(".cache"),
+                        base.join(".npm/_cacache"),
+                        base.join(".cargo/registry/cache"),
+                        base.join(".config/stremio/stremio-cache"),
+                        base.join(".local/share/Trash"),
+                    ];
+                    if allowed_roots.iter().any(|r| canonical.starts_with(r)) {
+                        return true;
+                    }
+                    // Allow inner cache subdirs for Flatpak (~/.var/app/*/cache)
+                    if let Ok(rel) = canonical.strip_prefix(base.join(".var/app")) {
+                        let comps: Vec<_> = rel.components().collect();
+                        if comps.len() >= 2 && comps[1].as_os_str() == "cache" {
+                            return true;
+                        }
+                    }
+                    // Allow inner cache subdirs for Snap (~/snap/*/<rev>/.cache)
+                    if let Ok(rel) = canonical.strip_prefix(base.join("snap")) {
+                        let comps: Vec<_> = rel.components().collect();
+                        if comps.len() >= 3 && comps[2].as_os_str() == ".cache" {
+                            return true;
+                        }
+                    }
                 }
             }
         }
 
-        true
+        if Self::PKG_CACHE_DIRS.iter().any(|p| canonical.starts_with(p)) {
+            return true;
+        }
+
+        false
+    }
+
+    /// Returns the base directory used for 7-day soft quarantine batches.
+    pub fn quarantine_base_dir() -> Option<PathBuf> {
+        let home = std::env::var("HOME").ok().filter(|h| !h.is_empty())?;
+        Some(PathBuf::from(home).join(".local/share/mithrandir/quarantine"))
+    }
+
+    /// Moves files from `allowed_root/rel_path` into the Mithrandir quarantine directory
+    /// using the C++20 `openat2` engine.
+    pub fn quarantine_category_subdir(
+        allowed_root: &Path,
+        rel_path: &str,
+        min_age_seconds: u64,
+    ) -> Result<crate::native_ffi::CleanSummary, String> {
+        let qbase = Self::quarantine_base_dir()
+            .ok_or_else(|| "HOME environment variable is not set".to_string())?;
+        let root_str = allowed_root
+            .to_str()
+            .ok_or_else(|| "Non-UTF8 allowed_root".to_string())?;
+        let qbase_str = qbase
+            .to_str()
+            .ok_or_else(|| "Non-UTF8 quarantine_base_dir".to_string())?;
+        crate::native_ffi::quarantine_dir_contents(root_str, rel_path, qbase_str, min_age_seconds)
+    }
+
+    /// Restores files from the newest quarantine batch back to `~/.cache`.
+    pub fn undo_last_quarantine() -> Result<usize, String> {
+        let qbase = Self::quarantine_base_dir()
+            .ok_or_else(|| "HOME environment variable is not set".to_string())?;
+        if !qbase.is_dir() {
+            return Err("No quarantine batches found".to_string());
+        }
+        let mut batches: Vec<PathBuf> = fs::read_dir(&qbase)
+            .map_err(|e| format!("Failed reading quarantine dir: {e}"))?
+            .flatten()
+            .map(|e| e.path())
+            .filter(|p| p.is_dir())
+            .collect();
+        batches.sort();
+        let Some(latest) = batches.pop() else {
+            return Err("No quarantine batches available to restore".to_string());
+        };
+        let home = std::env::var("HOME")
+            .ok()
+            .filter(|h| !h.is_empty())
+            .ok_or_else(|| "HOME environment variable is not set".to_string())?;
+        let restore_root = PathBuf::from(home).join(".cache/restored-from-quarantine");
+        fs::create_dir_all(&restore_root)
+            .map_err(|e| format!("Failed creating restore dir: {e}"))?;
+        let mut restored = 0usize;
+        let mut failed = 0usize;
+        for entry in WalkDir::new(&latest).min_depth(1).into_iter().flatten() {
+            if !entry.file_type().is_file() {
+                continue;
+            }
+            let Ok(rel) = entry.path().strip_prefix(&latest) else {
+                continue;
+            };
+            let dest = restore_root.join(rel);
+            if let Some(parent) = dest.parent() {
+                let _ = fs::create_dir_all(parent);
+            }
+            if fs::rename(entry.path(), &dest).is_ok() {
+                restored += 1;
+            } else {
+                failed += 1;
+            }
+        }
+        if failed == 0 {
+            let _ = fs::remove_dir_all(&latest);
+            Ok(restored)
+        } else {
+            Err(format!(
+                "Restored {restored} file(s); {failed} file(s) could not be moved and remain in {}",
+                latest.display()
+            ))
+        }
     }
 
     pub fn scan_path(path: &Path) -> (u64, usize) {
@@ -251,7 +337,8 @@ impl CleanerEngine {
                     "stremio_cache" => Self::sum_dirs(&Self::stremio_cache_dirs(&home_ref)),
                     "dev_cache" => Self::sum_dirs(&Self::dev_cache_dirs(&home_ref)),
                     "flatpak_cache" => {
-                        let (app_b, app_c) = crate::cleaners::scan_flatpak_cache(&cat.path);
+                        let (app_b, app_c) = crate::cleaners::scan_flatpak_cache(&cat.path)
+                            .unwrap_or((0, 0));
                         let (sys_b, sys_c) = crate::cleaners::scan_system_flatpak_caches();
                         (app_b + sys_b, app_c + sys_c)
                     }
@@ -305,7 +392,7 @@ impl CleanerEngine {
     pub fn scan_user_tmp() -> (u64, usize) {
         #[cfg(unix)]
         {
-            let current_uid = unsafe { libc::getuid() };
+            let current_uid = unsafe { libc::geteuid() };
             let tmp = Path::new("/tmp");
             if !tmp.exists() {
                 return (0, 0);
@@ -380,7 +467,7 @@ impl CleanerEngine {
     pub fn clean_user_tmp() -> (u64, usize) {
         #[cfg(unix)]
         {
-            let current_uid = unsafe { libc::getuid() };
+            let current_uid = unsafe { libc::geteuid() };
             let tmp = Path::new("/tmp");
             if !tmp.exists() {
                 return (0, 0);
@@ -438,7 +525,13 @@ impl CleanerEngine {
         let home_p = PathBuf::from(&home);
 
         let (bytes, count) = match cat_id {
-            "thumbnails" => Self::clean_path(&home_p.join(".cache/thumbnails")),
+            "thumbnails" => match Self::quarantine_category_subdir(&home_p, ".cache/thumbnails", 0) {
+                Ok(summary) => (summary.bytes_moved, summary.files_moved as usize),
+                Err(e) => {
+                    eprintln!("Warning: quarantine move failed ({e}); falling back to direct removal");
+                    Self::clean_path(&home_p.join(".cache/thumbnails"))
+                }
+            },
             "user_cache" => {
                 Self::clean_path_excluding(&home_p.join(".cache"), Self::USER_CACHE_EXCLUSIONS)
             }
@@ -446,7 +539,7 @@ impl CleanerEngine {
             "stremio_cache" => Self::clean_dirs(&Self::stremio_cache_dirs(&home_p)),
             "dev_cache" => Self::clean_dirs(&Self::dev_cache_dirs(&home_p)),
             "flatpak_cache" => {
-                let (app_b, app_c) = crate::cleaners::clean_flatpak_cache(&home_p.join(".var/app"));
+                let (app_b, app_c) = crate::cleaners::clean_flatpak_cache(&home_p.join(".var/app"))?;
                 let (sys_b, sys_c) = crate::cleaners::clean_system_flatpak_caches();
                 (app_b + sys_b, app_c + sys_c)
             }
@@ -477,7 +570,6 @@ impl CleanerEngine {
                 if code != 0 {
                     return Err(format!("Package cache cleanup cancelled or failed (code {}): {}", code, stderr.trim()));
                 }
-                let _ = HostBridge::run_privileged(&["journalctl", "--vacuum-time=7d"]);
                 let (after_b, after_c) = Self::sum_dirs(&pkg_dirs);
                 (before_b.saturating_sub(after_b), before_c.saturating_sub(after_c))
             }

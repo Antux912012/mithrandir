@@ -166,11 +166,10 @@ impl PreferencesDialog {
             .description("Choose which modules are displayed or hidden in the sidebar navigation")
             .build();
 
-        let optional_tabs = [
+        let mut optional_tabs: Vec<(&str, &str, &str)> = vec![
             ("hardware", "Hardware Inspector", "computer-symbolic"),
-            ("kernel_power", "Kernel & CPU Schedulers", "speedometer-symbolic"),
-            ("ai", "Elrond AI", "ai-elrond-symbolic"),
-            ("cleaner", "System Cleaner", "edit-clear-all-symbolic"),
+            ("kernel_power", "Power and Scheduler (Glamdring)", "speedometer-symbolic"),
+            ("cleaner", "Smart Cleaner", "edit-clear-all-symbolic"),
             ("processes", "Process Manager", "view-list-bullet-symbolic"),
             ("services", "System Services", "emblem-system-symbolic"),
             ("autostart", "Startup Applications", "system-run-symbolic"),
@@ -181,6 +180,8 @@ impl PreferencesDialog {
             ("network", "Networking & DNS", "preferences-system-network-symbolic"),
             ("firmware", "Firmware & UEFI", "application-x-firmware-symbolic"),
         ];
+        #[cfg(feature = "ai")]
+        optional_tabs.insert(2, ("ai", "AI Assistant (Elrond)", "ai-elrond-symbolic"));
 
         let disabled_tabs = settings.disabled_tabs.clone();
 

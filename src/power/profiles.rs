@@ -62,7 +62,7 @@ pub fn is_cpu_online(cpu_entry: &Path) -> bool {
 
 fn write_online_cpu_cpufreq(cpu_dir: &Path, attr: &str, value: &str) -> Result<(), String> {
     let mut any_written = false;
-    let mut last_err: Option<String> = None;
+    let mut errors: Vec<String> = Vec::new();
     if let Ok(entries) = fs::read_dir(cpu_dir) {
         for entry in entries.flatten() {
             let fname = entry.file_name().to_string_lossy().to_string();
@@ -75,7 +75,7 @@ fn write_online_cpu_cpufreq(cpu_dir: &Path, attr: &str, value: &str) -> Result<(
                     match fs::write(&attr_path, value.trim()) {
                         Ok(_) => any_written = true,
                         Err(e) => {
-                            last_err = Some(format!(
+                            errors.push(format!(
                                 "Failed to write {} on {}: {}",
                                 attr,
                                 attr_path.display(),
@@ -87,8 +87,11 @@ fn write_online_cpu_cpufreq(cpu_dir: &Path, attr: &str, value: &str) -> Result<(
             }
         }
     }
+    if !errors.is_empty() {
+        return Err(errors.join("; "));
+    }
     if !any_written {
-        return Err(last_err.unwrap_or_else(|| format!("No cpufreq {} files found", attr)));
+        return Err(format!("No cpufreq {} files found", attr));
     }
     Ok(())
 }
@@ -179,11 +182,15 @@ pub fn find_amd_x3d_mode_path() -> Option<std::path::PathBuf> {
 }
 
 pub fn set_amd_x3d_mode(mode: &str) -> Result<(), String> {
+    let trimmed = mode.trim();
+    if !crate::native_ffi::is_valid_sysfs_token(trimmed) {
+        return Err(format!("Invalid amd_x3d_mode token: '{}'", trimmed));
+    }
     let Some(path) = find_amd_x3d_mode_path() else {
         return Err("amd_x3d_vcache not supported on this CPU".to_string());
     };
-    fs::write(&path, mode.trim())
-        .map_err(|e| format!("Failed to set amd_x3d_mode to {}: {}", mode, e))
+    fs::write(&path, trimmed)
+        .map_err(|e| format!("Failed to set amd_x3d_mode to {}: {}", trimmed, e))
 }
 
 pub fn set_epp(epp: &str) -> Result<(), String> {
@@ -305,29 +312,32 @@ pub fn set_aspm_policy_at(aspm_path: &Path, policy: &str) -> Result<(), String> 
 
 // ================= POWER PROFILES DAEMON (D-BUS) =================
 
-static SYSTEM_BUS: std::sync::OnceLock<Result<Connection, String>> = std::sync::OnceLock::new();
+static SYSTEM_BUS: std::sync::Mutex<Option<Connection>> = std::sync::Mutex::new(None);
 
-fn system_connection() -> Result<&'static Connection, String> {
-    match SYSTEM_BUS.get_or_init(|| {
-        Connection::system().map_err(|e| format!("System D-Bus unavailable: {}", e))
-    }) {
-        Ok(conn) => Ok(conn),
-        Err(e) => Err(e.clone()),
+fn system_connection() -> Result<Connection, String> {
+    let mut guard = SYSTEM_BUS
+        .lock()
+        .map_err(|_| "System D-Bus mutex poisoned".to_string())?;
+    if let Some(ref conn) = *guard {
+        return Ok(conn.clone());
     }
+    let conn = Connection::system().map_err(|e| format!("System D-Bus unavailable: {}", e))?;
+    *guard = Some(conn.clone());
+    Ok(conn)
 }
 
 pub fn get_power_profiles_daemon_active_profile() -> Result<String, String> {
     let conn = system_connection()?;
 
     // Try net.hadess.PowerProfiles first
-    if let Ok(proxy) = zbus::blocking::Proxy::new(conn, HADESS_DEST, HADESS_PATH, HADESS_INTERFACE) {
+    if let Ok(proxy) = zbus::blocking::Proxy::new(&conn, HADESS_DEST, HADESS_PATH, HADESS_INTERFACE) {
         if let Ok(active) = proxy.get_property::<String>("ActiveProfile") {
             return Ok(active);
         }
     }
 
     // Try org.freedesktop.UPower.PowerProfiles fallback
-    if let Ok(proxy) = zbus::blocking::Proxy::new(conn, UPOWER_DEST, UPOWER_PATH, UPOWER_INTERFACE) {
+    if let Ok(proxy) = zbus::blocking::Proxy::new(&conn, UPOWER_DEST, UPOWER_PATH, UPOWER_INTERFACE) {
         if let Ok(active) = proxy.get_property::<String>("ActiveProfile") {
             return Ok(active);
         }
@@ -340,14 +350,14 @@ pub fn set_power_profiles_daemon_profile(profile: &str) -> Result<(), String> {
     let conn = system_connection()?;
 
     // Try net.hadess.PowerProfiles
-    if let Ok(proxy) = zbus::blocking::Proxy::new(conn, HADESS_DEST, HADESS_PATH, HADESS_INTERFACE) {
+    if let Ok(proxy) = zbus::blocking::Proxy::new(&conn, HADESS_DEST, HADESS_PATH, HADESS_INTERFACE) {
         if proxy.set_property("ActiveProfile", profile).is_ok() {
             return Ok(());
         }
     }
 
     // Try org.freedesktop.UPower.PowerProfiles fallback
-    if let Ok(proxy) = zbus::blocking::Proxy::new(conn, UPOWER_DEST, UPOWER_PATH, UPOWER_INTERFACE) {
+    if let Ok(proxy) = zbus::blocking::Proxy::new(&conn, UPOWER_DEST, UPOWER_PATH, UPOWER_INTERFACE) {
         if proxy.set_property("ActiveProfile", profile).is_ok() {
             return Ok(());
         }

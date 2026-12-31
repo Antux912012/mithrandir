@@ -1,6 +1,6 @@
 # Maintainer: Antonio De Gaetano <antux912012@users.noreply.github.com>
 pkgname=mithrandir
-pkgver=1.7.4
+pkgver=2.0.0
 pkgrel=1
 pkgdesc="Native GTK4 & Libadwaita GNU/Linux System Optimizer, Elrond AI, Gaming, Firmware & Power Manager in Rust"
 arch=('x86_64' 'aarch64')
@@ -19,6 +19,7 @@ depends=(
 )
 makedepends=(
     'cargo'
+    'gcc'
     'git'
 )
 optdepends=(
@@ -45,7 +46,7 @@ build() {
     cd "${srcdir}/${pkgname}-${pkgver}"
     export RUSTUP_TOOLCHAIN=stable
     export CARGO_TARGET_DIR=target
-    cargo build --frozen --release --features gui 2>/dev/null || cargo build --release --features gui
+    cargo build --frozen --release --features "gui,ai" 2>/dev/null || cargo build --release --features "gui,ai"
 }
 
 check() {
@@ -59,6 +60,7 @@ package() {
 
     # Install executable binary
     install -Dm755 target/release/mithrandir "${pkgdir}/usr/bin/mithrandir"
+    install -Dm755 target/release/mithrandir-glamdring-helper "${pkgdir}/usr/libexec/mithrandir-glamdring-helper"
     ln -sf /usr/bin/mithrandir "${pkgdir}/usr/bin/mithrandir-rs"
 
     # Install desktop launcher, schema, and AppStream metainfo
